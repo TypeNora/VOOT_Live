@@ -15,6 +15,7 @@ const Playback=(()=>{
    if(value&&ms)noticeTimer=setTimeout(()=>note(),ms);
  }
  function program(on){
+   if(on&&el('editLayout').getAttribute('aria-pressed')==='true')el('editLayout').click();
    if(on&&caption.moving)el('moveCaption').click();
    if(on)endCrop();
    document.body.classList.toggle('program',on);
@@ -44,7 +45,7 @@ const Playback=(()=>{
      if(!c)return;
      const w=c.w*b.w,h=c.h*b.h;
      const classic=c.aspect==='classic'||(!c.aspect||c.aspect==='auto')&&w/h<1.55;
-     result.push({x:b.x+c.x*b.w,y:b.y+c.y*b.h,w,h,c,classic,side:i,flip:dual&&i!==Number(!!camera.switched)});
+     result.push({x:b.x+c.x*b.w,y:b.y+c.y*b.h,w,h,c,classic,side:i,flip:dual&&i!==Number(!!camera.switched!==!!camera.autoFlip)});
    });
    return result.sort((a,b)=>Number(a.flip)-Number(b.flip));
  }
@@ -61,6 +62,7 @@ const Playback=(()=>{
  }
  function endCrop(){
    if(layer.hidden)return;
+   if(drag&&layer.hasPointerCapture(drag.id))layer.releasePointerCapture(drag.id);
    layer.hidden=true;drag=null;generation++;
    selects[editingSide].textContent=(editingSide+1)+'Pを囲む';note();
  }
@@ -69,7 +71,7 @@ const Playback=(()=>{
    const views=sampleViews();
    const n=selected.filter(Boolean).length;
    el('fullRegion').disabled=!n;
-   el('regionInfo').textContent=!n?'映像全体を判定中':n===2?'両画面の体力を照合します。視点の変更は戦況設定の「1P ⇄ 2P」から。':(selected[0]?'1P':'2P')+'画面から判定します。';
+   el('regionInfo').textContent=!n?'映像全体を判定中':n===2?'機体とステージは左画面から読み取り、体力は両画面で照合します。':(selected[0]?'1P':'2P')+'画面から判定します。';
    for(const i of [0,1]){
      const c=selected[i],v=views.find(view=>view.side===i);
      erase[i].disabled=!c;
@@ -80,7 +82,7 @@ const Playback=(()=>{
    endCrop();
    if(i==null)selected=[null,null];else selected[i]=rect;
    updateRegions();
-   clearReading();reset();marks.samples=[];
+   changeRegion();
    note(selected.some(Boolean)?'選択した範囲で判定します。':'映像全体で判定します。');
  }
  function fit(c,i,dx=0,dy=0){
@@ -141,7 +143,9 @@ const Playback=(()=>{
    marks={id:vid,samples:[]};clearTimeout(watch);
  }
  function newSource(){
-   resetMarks();endCrop();selected=[null,null];ratios.forEach(s=>s.value='auto');updateRegions();note();
+   cardReset=null;
+   LiveSubtitles.stop();liveInfo={};
+   SpeechOutput.stop();resetMarks();endCrop();selected=[null,null];ratios.forEach(s=>s.value='auto');updateRegions();note();
  }
  function release(){
    if(!source)return;
@@ -177,8 +181,8 @@ const Playback=(()=>{
      if(!el('player')){const target=document.createElement('div');target.id='player';video.before(target)}
      source=stream;
      track.addEventListener('ended',()=>{if(source===stream)stop()},{once:true});
-     playing=false;vid=localID;t=0;segments=[];camera={id:vid,switched:camera.switched};
-     newSource();resetHistory();scriptLines=new ScriptLines();lastLogged='';clearReading();reset();
+     playing=false;vid=localID;t=0;segments=[];camera={id:vid};
+     newSource();resetHistory();scriptLines=new ScriptLines();lastLogged='';clearReading();clearAutomaticCard(vid);reset();
      video.srcObject=stream;video.hidden=false;el('empty').style.display='none';
      el('windowSource').textContent='共有を停止';el('windowSource').setAttribute('aria-pressed','true');
      await video.play();
@@ -203,6 +207,38 @@ const Playback=(()=>{
    }
    render();
  }
+ // Do not seek a normal video to its end. If the player omits its live
+ // flag, look for repeated advances of the timeline's upper limit.
+ let liveInfo={};
+ function liveEnd(){
+   if(!vid||!ready||source||!player)return 0;
+   const end=player.getDuration?.(),data=player.getVideoData?.();
+   if(!Number.isFinite(end)||end<=0||data?.video_id&&data.video_id!==vid)return 0;
+   if(liveInfo.id!==vid||end<liveInfo.end-.5)liveInfo={id:vid,end,steps:0,updated:0};
+   const now=performance.now();
+   if(end>liveInfo.end+.1){
+     liveInfo.steps++;
+     liveInfo.updated=now;liveInfo.end=end;
+   }
+   const live=data?.isLive===true||liveInfo.steps>=2&&now-liveInfo.updated<20000;
+   return live?end:0;
+ }
+ el('toLive').onclick=()=>{
+   const end=liveEnd();
+   if(!end){note('現在のライブ位置を確認できませんでした。');return}
+   clearTimeout(watch);
+   const current=vid;
+   try{
+     player.setPlaybackRate?.(1);
+     if(player.seekTo(end,true)===false)throw Error();
+     player.playVideo?.();
+     note('ライブの最新位置に戻ります。',1900);
+     watch=setTimeout(()=>{
+       if(current!==vid||source||!ready)return;
+       if(player.getCurrentTime?.()<end-10)note('最新位置に戻れませんでした。プレーヤーのライブ表示をご確認ください。');
+     },4500);
+   }catch{note('この配信では最新位置に戻れません。')}
+ };
  function seek(at){
    if(!vid||source||!ready||typeof player?.seekTo!=='function'||!Number.isFinite(at))return;
    const target=Math.max(0,at),from=t,requested=vid;
@@ -221,6 +257,7 @@ const Playback=(()=>{
    },4300);
  }
  function onSeek(){
+   LiveSubtitles.seek();SpeechOutput.stop();
    marks.samples=[];
    if(marks.start>t+.5)delete marks.start;
    if(marks.swing>t+.5)delete marks.swing;
@@ -231,6 +268,11 @@ const Playback=(()=>{
  function track(result,fresh){
    if(marks.id!==vid)resetMarks();
    const enabled=!!vid&&!source&&ready&&typeof player?.seekTo==='function';
+   const latest=liveEnd(),jump=el('toLive');
+   jump.disabled=!enabled||!latest;
+   jump.title=!enabled||!latest?'YouTubeのライブ配信で使えます':'ライブの最新位置に戻ります';
+   const status=el('status');
+   status.dataset.time=vid?stamp(t):'';
    const r=roundInfo;
    if(marks.round!==r){
      marks.round=r;marks.samples=[];
@@ -257,6 +299,7 @@ const Playback=(()=>{
  }
  el('toRound').onclick=()=>seek(marks.start);
  el('toSwing').onclick=()=>seek(marks.swing-3);
- return {release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
+ return {clearSamples(){marks.samples=[]},resetMarks,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
+   get dual(){return selected.every(Boolean)},
    get local(){return !!source},get editing(){return !layer.hidden},get revision(){return generation}};
 })();

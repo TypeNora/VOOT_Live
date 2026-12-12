@@ -61,12 +61,30 @@ const SpeechOutput=(()=>{
  }
  // A request id and a cancellation signal prevent delayed speech from resuming
  // after a camera change, an impact, a pause or a change of voice.
+ let busy=false,queued=null,previewing=false;
+ const enabled=()=>voice.checked&&!voice.disabled;
+ function current(token){
+   if(token!==serial)return false;
+   if(enabled()||previewing&&!voice.disabled)return true;
+   stop();
+   return false;
+ }
+ function clearPending(newRound=false){
+   if(el('expressive').checked)return stop();
+   if(newRound||queued?.priority===1)queued=null;
+ }
  function stop(){
+   busy=false;queued=null;previewing=false;
    serial++;
    if(active){active.abort();active=null}
-   if(player){player.pause();player.removeAttribute('src');player=null}
+   if(player){
+     player.muted=true;player.onended=player.onerror=null;
+     player.pause();player.removeAttribute('src');player=null;
+   }
    window.speechSynthesis?.cancel();
  }
+ voice.addEventListener('input',()=>{if(!voice.checked)stop()});
+ window.addEventListener('pagehide',stop);
  function peak(payload,signal){
    return new Promise((resolve,reject)=>{
      if(!host||signal.aborted){reject(new Error('VOICEPEAKに接続できません。'));return}
@@ -118,7 +136,7 @@ const SpeechOutput=(()=>{
    }finally{clearTimeout(timer)}
  }
  function windows(text,i,token,next,until=Date.now()+1600){
-   if(serial!==token)return;
+   if(!current(token))return;
    const available=localVoices();
    if(!available.length&&Date.now()<until){
      setTimeout(()=>windows(text,i,token,next,until),150);return;
@@ -133,7 +151,7 @@ const SpeechOutput=(()=>{
    const choices=available.filter(v=>!pair[1-i]||person(v)!==person(pair[1-i]));
    choices.sort((a,b)=>Number(b===pair[i])-Number(a===pair[i]));
    function attempt(){
-     if(serial!==token)return;
+     if(!current(token))return;
      const v=choices.shift();
      if(!v){
        notify(roleNames[i]+'に使える別の'+locale()+'音声がありません。字幕で続けます。',true);
@@ -143,7 +161,10 @@ const SpeechOutput=(()=>{
      u.voice=v;u.lang=v.lang;u.rate=english?1.12:1.5;
      if(el('expressive').checked&&/[！!]/.test(text))u.pitch=1.09;
      u.onstart=()=>{
-       if(serial!==token)return;
+       if(!current(token)){
+         if(!enabled()&&!previewing)window.speechSynthesis?.cancel();
+         return;
+       }
        preferred[i]=voiceId(v);
        if(engine.value==='windows'&&roles[i].value!==preferred[i]){
          if(!voices.some(row=>row[0]===preferred[i]))windowsList();
@@ -171,13 +192,25 @@ const SpeechOutput=(()=>{
      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)
    })).blob();
  }
- function say(headline,analysis='',preview=false){
+ function say(headline,analysis='',preview=false,priority=1){
+   // Only an explicit audition can speak with automatic reading switched off.
+   if(voice.disabled||(!preview&&!enabled()))return;
+   if(busy&&!preview&&!el('expressive').checked){
+     // Keep one relevant follow-up. Do not build a backlog of stale calls.
+     if(!queued||priority>=queued.priority)queued={headline,analysis,priority};
+     return;
+   }
    stop();
-   const token=serial;
-   // The second speaker starts on actual playback completion. A new call,
-   // pause or switch invalidates both the active line and the waiting reply.
+   busy=true;previewing=preview;
+   const token=++serial;
    function deliver(i){
-     if(token!==serial||i>1)return;
+     if(!current(token))return;
+     if(i>1){
+       busy=false;previewing=false;
+       const next=queued;queued=null;
+       if(next)say(next.headline,next.analysis,false,next.priority);
+       return;
+     }
      const text=i?analysis:headline;
      const next=()=>deliver(i+1);
      if(!text)return next();
@@ -185,7 +218,7 @@ const SpeechOutput=(()=>{
      if(engine.value==='windows')return local();
      const run=async()=>{
        if(!modelReady&&listing&&!lastError)await ready;
-       if(token!==serial)return;
+       if(!current(token))return;
        if(!modelReady||roles[i].disabled)return local();
        const task=new AbortController();active=task;
        const timer=setTimeout(()=>task.abort(),preview?8000:3400);
@@ -193,7 +226,7 @@ const SpeechOutput=(()=>{
        const dispose=()=>{if(url){URL.revokeObjectURL(url);url=null}};
        task.signal.addEventListener('abort',dispose,{once:true});
        const complete=failed=>{
-         if(finished||token!==serial)return;
+         if(finished||!current(token))return;
          finished=true;dispose();player=null;active=null;
          if(failed){
            notify(software()+'で再生できません。'+roleNames[i]+'はWindows音声で続けます。',true);
@@ -202,7 +235,7 @@ const SpeechOutput=(()=>{
        };
        try{
          const blob=await synthesize(text,roles[i].value,task.signal);
-         if(token!==serial)return;
+         if(!current(token))return;
          if(!blob.size||task.signal.aborted)throw Error('empty');
          url=URL.createObjectURL(blob);
          const audio=player=new Audio(url);
@@ -236,5 +269,5 @@ const SpeechOutput=(()=>{
  el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。さあ、開幕の選択は？','解説です。最初の一手に注目です。',true);
  window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
  ready=refresh();
- return {say,stop,reset,reply,setLanguage};
+ return {say,stop,clearPending,reset,reply,setLanguage};
 })();

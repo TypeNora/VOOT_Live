@@ -1,5 +1,7 @@
 # VOOT LIVE の実行方法と IDE での開き方
 
+配信音声の英訳を使うときは、`models/ggml-base.bin` と `runtimes/win-x64` を含めてフォルダーごと使います。GitHub から取得した場合は、[多言語版の ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/tree/main) を `VootLive.csproj` の隣の `models` フォルダーに追加してからビルドします。`攻撃.csv` は `VootLive.exe` の隣に置きます。
+
 まず、手元のフォルダーを確認してください。ZIP の場合は、右クリックして「すべて展開」します。
 
 | 見えているファイル | 操作 |

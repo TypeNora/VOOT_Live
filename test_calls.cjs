@@ -1,0 +1,392 @@
+'use strict';
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
+const {pathToFileURL}=require('node:url');
+const root=path.resolve(process.argv[2]||'web');
+(async()=>{
+ const b=await chromium.launch({channel:'msedge',headless:true});
+ try{
+ const p=await b.newPage({viewport:{width:1370,height:872}});
+ const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('https://**',r=>r.abort());
+ await p.addInitScript(()=>{
+   window.fetch=async url=>({ok:true,json:async()=>url==='/stage-table'?{headers:shortNames,rows:Object.fromEntries(stages.map(({name})=>[name,{}]))}:[]});
+   window.spokenLines=[];
+   Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+     getVoices:()=>['実況者','解説者'].map(name=>({name,lang:'ja-JP',localService:true})),cancel(){spokenLines.push('stop')},speak(u){spokenLines.push(u.text);u.onend()}
+   }});
+   window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+   window.chrome.webview={postMessage:o=>window.latest=o,addEventListener(){}};
+ });
+ await p.goto(pathToFileURL(path.join(root,'index.html')).href);
+ const sampleData=JSON.parse(fs.readFileSync(path.resolve(root,'../match-data/I8DW4i2XQAw.json'),'utf8').replace(/^\uFEFF/,''));
+ console.log(await p.evaluate(data=>{
+   const ok=(v,s)=>{if(!v)throw Error(s+' '+JSON.stringify(latest)+' speech '+JSON.stringify(spokenLines.slice(-5)))};
+   const say=()=>spokenLines.slice(spokenLines.lastIndexOf('stop')+1).join(' '),h=()=>latest.headline,detail=()=>latest.analysis;
+   const tap=(side,label)=>{
+     if(label==='win')finishRound(side?'foe':'me','manual');
+     else queueMove(side,label,'test/'+side+'/'+label);
+     render();
+   };
+   $('autoStage').checked=false;$('stage').value='AIRPORT';$('guide').checked=false;$('voice').checked=true;
+   playing=true;vid='test_video1';t=1;
+   const setup=(me='バルシリーズ',foe='テムジン')=>{
+     newMatch();resetHistory();clearTime();life=last=null;stable=0;vision.clear();
+     $('me').value=me;$('foe').value=foe;$('dist').value='';$('bullets').value='';
+     $('match').value=0;$('map').value=0;segments=[];t+=12;
+     camera={id:vid};render();spokenLines.length=0;
+   };
+   const step=(p,n=55,dt=.25)=>{
+     t+=dt;autoSec=n;autoAt=Date.now();clockTime=t;
+     observe(p);observe(p);render();
+   };
+   setup();ok(h()==='バル視点で実況します。','opening view');
+   step([68,87]);step([68,73]);
+   ok(h().startsWith('取り返した')&&!h().includes('バル'),'short self');
+   ok(say().includes('取り返した')&&!/[！!]|おおっ/.test(say()),'direct explanation');
+   t+=1;render();ok(say().includes('取り返した'),'explain');
+   const length=spokenLines.length;render();render();ok(spokenLines.length===length,'speech dedup');
+   step([68,66],55,1);step([53,66]);step([53,59]);
+   ok(!/[！!]|おおっ|ああっ|おっと|うわっ/.test(h()+say())&&!!roundInfo.reaction,'flurry');
+   t+=1.7;render();ok(/テムがリード/.test(h())&&say().includes('テムがリード'),'summary');
+   const recap=h();
+   $('mine').value='4';$('theirs').value='1';$('myGauge').value='撃てる';$('bullets').value='自機マイン、敵カッター';
+   $('swap').click();
+   ok(h()==='テム視点'&&val('me')==='テムジン'&&val('foe')==='バルシリーズ'&&val('mine')==='1'&&val('gauge')==='撃てる'&&val('bullets')==='敵マイン、自カッター','swap');
+   ok(latest.gains[1].includes('マイン')&&life[0]===59,'side data');
+   step([33,91]);ok(!/取り返|リード/.test(h()),'no damage when camera changes');
+   $('swap').click();ok(h()==='バル視点','swap back');
+   $('mine').value=$('theirs').value=$('myGauge').value='';
+   setup();step([40,60],12);step([40,55],11);ok(!/じわじわ/.test(h()),'short clock');
+   setup();step([72,55]);step([72,41]);t+=.9;render();
+   ok(/距離|間合い|待て/.test(latest.analysis)&&!/近づく/.test(latest.analysis),'far lead');
+   setup('テムジン','エンジェラン');step([70,71]);
+   ok(farLeader()===1&&farLeader([90,50])===null,'far side and no bonus from lead');
+   setup();step([67,73]);$('bullets').value='自マイン×5、自デルタエンド';render();
+   ok(!h()&&detail().includes('デルタエンド')&&say().includes('デルタエンド')&&!detail().includes('閉じ込め'),'delta priority');
+   ok(evaluate(-6).factors.length===1,'no trap points');
+   t+=.35;$('bullets').value='自ウニ×4';render();ok(say().includes('デルタエンド'),'special not cut');
+   t+=3;tap(1,'近接');ok(!h()&&detail().includes('テム')&&detail().includes('近接'),'melee button');
+   t+=3;tap(1,'サーフィンラム');ok(say().includes('サーフィンラム'),'special button');
+   setup();step([50,51]);$('dist').value=95;render();ok(h().includes('近接間合い'),'distance not attack');
+   roundInfo.hitInput=t;render();ok(lastCall.kind==='impact'&&h()==='近接間合いでヒットです。'&&say()===h(),'melee hit');
+   const hitLength=spokenLines.length;t+=.2;render();ok(hitLength===spokenLines.length,'no repeat hit');
+   setup();$('bullets').value='敵近接';render();ok(!h()&&detail().includes('テム')&&detail().includes('近接'),'tagged attack');
+   for(const [name,limit,label,flag] of [['フェイイェンKn',30,'ハイパー','hyper'],['ライデン',10,'装甲','armorOff']]){
+     for(const i of [0,1])for(const signed of [false,true]){
+       setup(...(i?['テムジン',name]:[name,'テムジン']));
+       step([80,80]);
+       if(signed)segments=[{from:t+.1,to:t+2,[i?'foe':'me']:{[flag]:true}}];
+       step(i?[80,limit]:[limit,80]);t+=1;render();
+       if(name==='ライデン'){
+         ok(!/脱衣|パージ|装甲/.test(h()+latest.analysis+latest.gains.join(''))&&!roundInfo.boosts?.[i]?.named,'manual only '+name);
+       }else{
+         ok(!/リード|取り返|被弾|逆転|大きく/.test(h()+latest.analysis)&&!roundInfo.peaks?.[1-i],'no fake damage '+name);
+         ok(signed?h().includes('黄色'):!h().includes(label),'no unconfirmed transform '+name);
+       }
+     }
+   }
+   setup('バルシリーズ','スペシネフ');let tested=0;
+   for(const lead of [-50,-10,-5,-1,0,1,5,10,50])for(const adj of [-150,-15,0,15,150]){
+     $('match').value=String(adj);
+     for(const seconds of [79,50,29,10,1,0]){
+       const o=evaluate(lead,seconds);
+       if(lead)ok(Math.sign(o.score)===Math.sign(lead),'bounded lead');
+       else ok(o.score===(seconds===0?0:adj),'full at equal');
+       tested++;
+     }
+   }
+   $('match').value=15;
+   roundInfo.timerMoved=true;ok(evaluate(-5,null).score===-2.5,'5 behind and 15 bonus');
+   setup();step([80,60]);t+=1;step([80,60],0);ok(/時間/.test(h())&&h().endsWith('バルが一本。'),'time');
+   const wins=spokenLines.filter(s=>s.includes('いっぽん')).length;
+   t+=.3;render();render();ok(wins===1&&spokenLines.filter(s=>s.includes('いっぽん')).length===1,'one win');
+   setup();step([80,80],0);ok(!/一本|勝利/.test(h())&&latest.value===0,'tie');finishByTime(life);render();ok(h().includes('引き分け'),'confirmed draw');
+   setup('テムジン','テムジン');tap(1,'win');ok(h()==='一本目とったのは2P。','mirror result');
+   setup();step([64,35]);roundInfo.active=roundInfo.started=true;roundInfo.number=2;
+   rawBars=[64,0];followRounds(null,null);t+=.26;followRounds(null,null);
+   roundInfo.replay=makeCall(t,'2本目を取ったのは……','','replay');render();ok(h().includes('2本目'),'suspense');
+   t+=1.6;render();ok(['バルが一本。','このラウンドはバルが勝利。'].some(s=>h().endsWith(s))&&/大きな一撃|一気に|大きく取って/.test(h())&&latest.value===100,'replay');
+   setup();step([64,35]);roundInfo.active=roundInfo.started=true;rawBars=[64,1];
+   followRounds(null,null);t+=.26;followRounds(null,null);t+=3;render();ok(!roundInfo.done,'1 life');
+   ok(!$('autoTech').checked,'automatic names disabled by default');
+   setup();vid=sample;segments=data;$('guide').checked=false;camera={id:vid,told:'バル'};
+   for(const at of [22,66,90,93,116,161]){
+     t=at;render();
+     if(at===90||at===161){const n=spokenLines.length;render();ok((say().match(/テム/g)||[]).length===1&&n===spokenLines.length,'one name per win '+at)}
+     if(at===90||at===161)ok(['テムが一本。',(at===90?'一':'二')+'本目とったのはテム。','このラウンドはテムが勝利。'].some(s=>h().endsWith(s))&&(at!==161||h().includes('時間')),'recorded winner '+at);
+     if(at===66||at===116)ok(!h().includes(at===66?'近接。':'デルタエンド'),'manual names by default '+at);
+   }
+   for(const guide of [true,false]){
+     for(const enabled of [false,true]){
+       setup();segments=data;$('guide').checked=guide;$('autoTech').checked=enabled;camera={id:vid,told:'バル'};
+       t=116;render();
+       ok(!h().includes('デルタエンド')&&detail().includes('デルタエンド')===enabled&&!(!enabled&&spokenLines.some(s=>s.includes('デルタエンド'))),'guide and data '+guide+' '+enabled);
+     }
+   }
+   $('guide').checked=false;$('autoTech').checked=false;
+   setup();vid='test_video1';camera={id:vid,told:'バル'};
+   step([100,100],80);$('match').value=2;$('map').value=-3;render();
+   ok(latest.gains[0].includes('機体補正 ＋2')&&latest.gains[1].includes('ステージ ＋3')&&$('reason').hidden,'side gains');
+   step([100,100],79);ok(!latest.gains[1].includes('開幕'),'opening cleared');
+   for(let j=0;j<5;j++){t+=.2;segments=[{from:t,to:t+1,me:{behind:j%2===0,invincible:true,near:true,deltaTrapped:true}}];render()}
+   ok(latest.gains[0].split('\n').length===3&&new Set(latest.gains[0].split('\n')).size===3,'3 max');
+   t+=4.2;seen=autoAt=Date.now();render();ok(!latest.gains[0]&&!latest.gains[1],'expired');
+   render();ok(!latest.gains[0]&&!latest.gains[1],'not reanimated');
+   const list=i=>Array.from($(i?'techFoe':'techMe').querySelectorAll('.techButton'));
+   ok(!$('techList').querySelector('.techClear'),'no extra button');
+   ok(!$('techList').querySelector('input'),'no checkboxes');
+   const check=(i,label,outcome='hit')=>{
+     const before=spokenLines.length;
+     const button=list(i).find(n=>n.value===label),launch=button.classList.contains('launchMove');
+     button.click();
+     ok(roundInfo.selectedMove?.label===label,'selected '+label);
+     if(launch){
+       ok(spokenLines.length>before&&lastCall.tech?.outcome==='launch'&&!h()&&($('insight').checked?detail().includes(label.split('（')[0]):!detail())&&!/ヒット|命中|外れ|準備完了/.test(detail()),'announce launch '+label);
+     }else ok(before===spokenLines.length,'silent selection '+label);
+     $('techOutcome').querySelector('[data-outcome="'+outcome+'"]').click();
+     ok(!roundInfo.selectedMove,'clear selection after result');
+   };
+   $('detailTab').click();
+   ok($('matchSettings').hidden&&!$('detailSettings').hidden&&
+      !$('detailSettings').querySelector('summary')&&!$('edgeControls')&&tabs.length===3,'details');
+   $('matchTab').click();
+   ok(!$('matchSettings').hidden&&$('detailSettings').hidden&&$('matchSettings').contains($('pointControls')),'main');
+   const expected=[
+     '大バズ しゃがバズ 高速レーザー レーザー ネット バックスラグラボム Vレーザー 脱衣',
+     'メロン 大メロン Wレーザー 高速近接',
+     'ミニ核 S核 マクロス マラカス サメ',
+     'サーフィンラム メガスピンソード バスター 空前ボム スライドRW',
+     'グライディングラム',
+     'ラピッド リフレ 高速近接 エビ燕 デルタエンド ブラックホール ウニ マイン バルカン ハウス（攻撃） ハウス（防御） セクシーマイン',
+     '双竜 大氷柱 エクロージョンモード ブレス竜',
+     '大玉 小玉 鬼火 大鎌 真鎌 特攻 デスモード',
+     'ハイパー化 置きグレ ライダーパンチ サッカーボム 空前グレ',
+     'ハイパー化 LT竜巻 サッカーボム ライダーキック',
+     'ハイパー化 サッカーボム ライダーキック ジャンプ縦カッター',
+     'バックスラCW SLC 空中近接 RTCW 高速近接 変形',
+     '近接耐性発動 ハイパー化',
+     '投げ バーナー ドリル クロー ドリル特攻 CD特攻 巨大化 メガスピンドリル ちらし',
+     'ABOホールド ボム バキュラ'
+   ];
+   let checked=0;
+   for(const [index,me] of machines.entries()){
+     setup(me,me);step([75,75]);
+     for(const i of [0,1]){
+       const labels=list(i).map(n=>n.value);
+       const ordered=('前ビ 前スラ 斜めスラ 近接 '+expected[index]).split(' ').sort((a,b)=>Number(isLaunchMove(me,a))-Number(isLaunchMove(me,b)));
+       ok(labels.join(' ')===ordered.join(' '),'moves '+me+' '+i+' '+labels.join(' '));
+       for(const label of labels){
+         step([75,75],55,.9);check(i,label);
+         const call=detail();
+         ok(!h()&&call,'techniques only in analysis '+label);
+         ok(lastCall?.quickId===i+'/'+label&&call&&!!say()&&say()!=='stop','announce '+label);
+         ok(!call.includes('推定')&&!say().includes('推定')&&!call.includes('相手の')&&!call.includes('自分の')&&call.includes('2P')===!!i,'speaker '+label);
+         if(['ウニ','マイン'].includes(label))ok(/弾/.test(call)&&call.includes(label)&&latest.analysis.includes(label),'spread '+label);
+         else if(label.startsWith('ハウス'))ok(call.includes('ハウス')&&(label.includes('攻撃')?/ヒット|入った|入りました|当て|捉え|決まった/.test(call):/しの|守/.test(call)),'house intent');
+         else ok(call.includes(label),'named '+label);
+         const reading=label.replace('エビ燕','エビつばめ').replace('前ビ','まえビ').replace('前スラ','まえスラ').replace('空前ボム','くうまえボム').replace('斜めスラ','ななめスラ').replace('S核','エスかく').replace('CW','シーダブリュー').replace('RW','アールダブリュー').replace('ABO','エービーオー').replace('SLC','エスエルシー').replace('CD特攻','シーディーとっこう').split('（')[0];
+         ok(say().includes(reading),'spoken '+label);
+         const length=spokenLines.length;render();render();
+         ok(detail()===call&&spokenLines.length===length,'dedup '+label);
+         check(i,label);ok(detail()!==call&&checkedMoves(i).length===1&&spokenLines.length>length,'repeat '+label);
+         const playingLength=spokenLines.length;
+         t+=4.05;seen=autoAt=Date.now();render();
+         ok(!checkedMoves(i).length&&spokenLines.length===playingLength,'auto clear keeps voice '+label);
+         checked++;
+       }
+     }
+   }
+   setup('バルシリーズ','バルシリーズ');step([76,76]);check(0,'ウニ');
+   ok(latest.value===1&&latest.gains[0].includes('ウニ'),'manual Bal');
+   check(0,'マイン');ok(latest.value===1,'one field');check(0,'ハウス（攻撃）');ok(latest.value===2&&latest.gains[0].includes('攻撃'),'attack house');
+   check(0,'ハウス（防御）');
+   ok(latest.value===2&&latest.gains[0].includes('防御')&&!latest.gains[0].includes('攻撃')&&
+     !checkedMoves(0).includes('ハウス（攻撃）')&&/守|しの/.test(say()),'one house per side');
+   check(1,'ラピッド','ready');check(1,'ハウス（攻撃）');
+   ok(latest.value===1&&readyMove(1)==='ラピッド'&&checkedMoves(0).includes('ハウス（防御）')&&
+      checkedMoves(1).includes('ハウス（攻撃）'),'independent mirror');
+   $('swap').click();
+   ok(readyMove(0)==='ラピッド'&&checkedMoves(1).includes('マイン')&&checkedMoves(1).length===3,'swap recent moves');
+   beginRound(2,'me');render();ok(!checkedMoves(0).length&&!checkedMoves(1).length,'new round clear');
+   setup('スペシネフ','バルシリーズ');step([74,74]);
+   segments=[{from:t,to:t+4,me:{shots:{orb:1},estimated:true}}];render();ok(latest.value===5,'auto large');
+   check(0,'小玉');ok(latest.value===1&&detail().includes('小玉')&&!latest.gains[0].includes('大玉'),'small corrects large');
+   setup('バルシリーズ','スペシネフ');step([75,75]);add({k:'bullets',a:'自前ビ',p:2});add({k:'bullets',a:'敵斜めスラ',p:-3});
+   check(0,'前ビ');ok(latest.value===2,'configured forward');
+   t+=.35;check(1,'斜めスラ');ok(latest.value===-1,'configured side');
+   t+=3.7;seen=autoAt=Date.now();render();ok(latest.value===-3,'configured expiry');
+   $('rules').replaceChildren();
+   setup();step([87,88],54);step([87,88],49,5.2);
+   ok(lastCall?.idle&&h().includes('49秒'),'idle countdown');
+   const idle=h(),nLines=spokenLines.length;t+=.5;render();ok(spokenLines.length===nLines,'no repeat');
+   check(1,'前ビ');ok(!h().includes('秒')&&detail().includes('前ビ'),'act over idle');
+   t+=6;autoAt=seen=0;render();ok(!h().includes('秒'),'never read a stale clock');
+   setup();$('autoTime').checked=false;$('sec').value='27.3';render();t+=5.2;render();
+   ok(h().includes('28秒'),'manual countdown');
+   t+=10;render();ok(!h(),'frozen timer');
+   $('sec').value='';$('autoTime').checked=true;
+   setup();step([80,90],31);check(0,'ラピッド','ready');step([80,90],30,3.4);
+   ok(h().includes('30秒')&&latest.analysis.includes('ラピッド'),'ready in countdown');
+   setup();step([100,100],80);step([100,100],80,7);ok(!h().includes('秒'),'no countdown before clock');
+   setup();step([15,16],27);step([15,16],24,3);
+   ok(!roundInfo.dangerCalled,'one side above threshold');
+   step([15,15],24);
+   ok(lastCall?.kind==='danger'&&h().includes('何も食らえない')&&say().includes('何も食らえない'),'both 15');
+   const low=h();
+   step([14,15],17,6);
+   ok(spokenLines.filter(line=>line.includes(low)).length===1,'danger once');
+   $('swap').click();step([15,14],14,3);ok(roundInfo.dangerCalled&&lastCall?.kind!=='danger','no second danger on swap');
+   setup();step([25,11],18);step([9,11],17);
+   ok(!roundInfo.dangerCalled&&lastCall.kind==='impact','big hit priority');
+   t+=1;render();step([9,11],14,2.1);
+   ok(lastCall?.kind==='danger'&&low!==h(),'danger after an exchange');
+   setup();step([0,11],12,4);ok(!roundInfo.dangerCalled,'no danger on KO');
+   setup();step([75,75],45);step([75,52],44);$('insight').checked=false;
+   const beforeHidden=spokenLines.length;check(0,'ハウス（攻撃）');ok(!h()&&!detail()&&spokenLines.slice(beforeHidden).some(s=>s.includes('ハウス')),'speak despite hidden analysis');
+   $('commentary').click();setup();
+   ok(!h()&&!detail()&&$('cast').hidden&&$('history').innerText.includes('視点'),'voice-only introduction in history');
+   step([68,87]);step([68,73]);ok(!h()&&!detail()&&say().includes('取り返')&&spokenLines.filter(s=>s!=='stop').length>=2,'voice-only commentary');
+   const count=spokenLines.length;
+   $('commentary').click();$('insight').click();$('commentary').click();$('insight').click();
+   ok(spokenLines.length===count,'caption switches do not interrupt or repeat speech');
+   check(0,'マイン');ok(!h()&&!detail()&&say().includes('マイン'),'voice-only analyst');
+   $('voice').click();const silent=spokenLines.length;
+   tap(0,'近接');ok(spokenLines.length===silent,'all outputs disabled');
+   $('voice').click();
+   $('insight').checked=true;$('commentary').checked=false;
+   check(0,'ハウス（防御）');ok(say().includes('ハウス')&&/しの|守/.test(say())&&!say().includes('ヒット'),'defense call');
+   check(0,'ウニ');ok(say().includes('ウニ')&&say().includes('弾'),'urchin in commentary');
+   check(0,'マイン');ok(say().includes('マイン')&&say().includes('弾'),'mine in analysis');
+   $('commentary').checked=true;
+   ok(!$('expressive').checked,'calm by default');
+   setup();$('expressive').click();step([68,87]);step([68,73]);
+   ok(/^おおっ！/.test(h())&&/取り返し/.test(say()),'big hit with emotion');
+   const initial=h(),initialCount=spokenLines.length;render();render();
+   ok(h()===initial&&initialCount===spokenLines.length,'no repeated reaction');
+   step([68,66]);ok(lastCall.kind==='burst'&&emotions.burst.includes(h()),'flurry reaction');
+   const burst=h();step([53,66]);ok(h()===burst,'flurry limited');
+   t+=1.7;render();ok(lastCall.kind==='recap'&&/リード/.test(h()),'flurry recap');
+   setup();step([70,80]);step([70,53]);
+   ok(lastCall.emotion==='reverse'&&h().includes('！')&&/逆転|リードを奪|リードは/.test(h()),'reversal');
+   setup();step([80,80]);roundInfo.hitInput=t;render();
+   ok(lastCall.emotion==='close'&&h().includes('！'),'live close hit');
+   step([80,80]);check(0,'高速近接','miss');ok(!h()&&detail().includes('！')&&emotions.miss.some(x=>detail().startsWith(x)),'emotional miss in analysis');
+   check(0,'ハウス（防御）');ok(emotions.defense.some(x=>detail().startsWith(x)),'relief');
+   for(const group of Object.values(emotions))ok(new Set(group).size>=3,'interjections');
+   const lengthBeforeOff=spokenLines.length;$('expressive').click();render();
+   ok(lengthBeforeOff===spokenLines.length,'setting does not replay current call');
+   step([80,65],42,.9);check(0,'ラピッド');
+   ok(!h()&&lastCall.emotion==='hit'&&detail().includes('ラピッド')&&!/[！!]/.test(say()+detail()),'calm again');
+   const field=Array.from({length:6},(_,j)=>describeShot(0,[{key:'field'}],t+30+j*3).msg[1]).join(' ');
+   ok(/弾幕を厚く/.test(field)&&field.includes('物量がバル')&&field.includes('まいておきたい')&&!spreadNotes(1).join('').includes('バル'),'Bal commentary');
+   setup();$('autoStage').checked=true;
+   identifyStage(null,null,'AIRPORT');render();
+   const brief=h();
+   ok(brief.includes('エアポート')&&brief.includes('バル 対 テム')&&latest.analysis.includes('相性'),'briefing names');
+   for(let i=0;i<8;i++){t+=.2;identifyStage(null,null,'AIRPORT');render()}
+   ok(spokenLines.filter(line=>line.includes('エアポート')).length===1,'briefing once');
+   identifyStage(null,[100,100],null);beginRound(1,'unknown');
+   step([100,100],80,1.4);ok(lastCall.kind==='round'&&!/エアポート|対|相性/.test(h()+latest.analysis),'no duplicate intro');
+   clearReading();$('autoStage').checked=false;setup();beginRound(1,'unknown');step([100,100],80,.3);
+   ok(h().includes('エアポート')&&h().includes('バル 対 テム'),'fallback without briefing');
+   ok(checked===278,'all machine / side options '+checked);
+   return {tested,checked,recap,idle,brief,low};
+ },sampleData));
+ const rows=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')).moveRows:
+   fs.readFileSync(path.resolve(root,'../攻撃.csv'),'utf8').trim().split(/\r?\n/).slice(1).map((line,j)=>({line:j+2,values:line.split(',')}));
+ console.log(await p.evaluate(rows=>{
+   const verify=(ok,label)=>{if(!ok)throw Error(label+' '+JSON.stringify(latest))};
+   $('autoStage').checked=false;$('insight').checked=true;$('voice').checked=true;
+   useMoveRows(rows);
+   verify($('moveStatus').textContent.includes(rows.length+'件'),'load CSV');
+   const groups={'バルシリーズ':'ウニ マイン ハウス（攻撃） ハウス（防御） バルカン セクシーマイン','スペシネフ':'鬼火 小玉 大玉 デスモード',
+     'シュタインボック':'メロン 大メロン','グリスボック':'ミニ核 S核','エンジェラン':'双竜 大氷柱 ブレス竜 エクロージョンモード',
+     'アジム':'ボム バキュラ','アファームドST':'置きグレ','アファームドBT':'LT竜巻','サイファー':'変形',
+     'ライデン':'ネット バックスラグラボム 脱衣','ドルドレイ':'ドリル クロー 巨大化','フェイイェンKn':'ハイパー化'};
+   let n=0;
+   for(const m of machines){
+     newMatch();resetHistory();segments=[];t+=9;
+     $('me').value=$('foe').value=m;camera={id:vid,told:abbreviated(m)};
+     life=[70,70];seen=autoAt=Date.now();render();
+     for(const [i,holder] of [$('techMe'),$('techFoe')].entries()){
+       const buttons=[...holder.querySelectorAll('.launchMove')];
+       const entries=[...holder.children];
+       if(buttons.length)verify(entries.slice(-buttons.length).every(b=>b.classList.contains('launchMove'))&&buttons[0].offsetLeft===entries[0].offsetLeft&&buttons[0].offsetTop>entries.at(-buttons.length-1).offsetTop,'sustained attacks start a new bottom row '+m);
+       verify([...holder.children].every(b=>b.offsetHeight<=40&&b.scrollWidth<=b.clientWidth+1),'button sizes '+m+' '+[...holder.children].filter(b=>b.offsetHeight>40).map(b=>b.value));
+       verify(buttons.map(b=>b.value).sort().join(' ')===(groups[m]||'').split(' ').sort().join(' '),m+' launch list');
+       for(const button of buttons){
+         const label=button.value,before=latest.value;
+         verify(getComputedStyle(button).backgroundColor!==getComputedStyle(holder.querySelector('.techButton')).backgroundColor,'different color');
+         t+=.2;seen=autoAt=Date.now();spokenLines.length=0;button.click();
+         const amount=['鬼火','大玉','メロン','大メロン','S核','双竜','大氷柱','エクロージョンモード'].includes(label)?5:
+           ['脱衣','巨大化'].includes(label)?10:['バックスラグラボム','セクシーマイン','ハイパー化'].includes(label)?3:
+           ['デスモード','変形'].includes(label)?0:1;
+         verify(lastCall.tech?.outcome==='launch'&&latest.analysis.includes(label.split('（')[0])&&!latest.headline&&!checkedMoves(i).length,'launch without hit '+label);
+         verify(latest.value===before+(i?-amount:amount)&&(amount?latest.gains[i].includes('＋'+amount):!latest.gains[i]),'launch score '+label);
+         verify(spokenLines.some(line=>line.includes(moveDef(i,label).reading||label)),'CSV reading '+label);
+         const count=spokenLines.length;button.click();
+         verify(spokenLines.length===count&&!roundInfo.selectedMove&&latest.value===before,'cancel '+label);
+         button.click();$('techOutcome').querySelector('[data-outcome=hit]').click();
+         verify(latest.value===before+(i?-amount:amount),'HIT does not double '+label);
+         t+=4.05;seen=autoAt=Date.now();render();
+         verify(latest.value===before&&!latest.gains[i],'expiry '+label);
+         n++;
+       }
+     }
+   }
+   verify(n===60,'all sustained moves');
+   for(const [i,lifePair,seconds] of [[0,[45,46],7],[1,[75,10],3],[0,[72,68],20],[1,[64,64],42]]){
+     newMatch();t+=7;
+     $('me').value='ドルドレイ';$('foe').value='ライデン';
+     life=lifePair;seen=autoAt=Date.now();autoSec=seconds;barTime=clockTime=t;
+     roundInfo.timerMoved=true;render();
+     const before=latest.value,label=i?'脱衣':'巨大化';
+     const hit=document.querySelector('#'+(i?'techFoe':'techMe')+' [value="'+label+'"]');
+     hit.click();
+     verify(latest.value===Opening.round(before+(i?-10:10))&&latest.gains[i].includes(label+' ＋10'),'fixed move '+label);
+     hit.click();verify(latest.value===before,'remove fixed points');
+   }
+   return {launchButtons:n,rows:rows.length};
+ },rows));
+ await p.evaluate(()=>{
+   $('empty').style.display='none';
+   newMatch();resetHistory();$('me').value='テムジン';$('foe').value='ライデン';$('match').value=-5;$('map').value=3;
+   $('matchTab').click();camera={id:vid,told:'テム'};
+   t=30;life=[88,90];seen=autoAt=Date.now();autoSec=64;
+   segments=[{from:30,to:34,me:{behind:true},foe:{cwFired:false}}];$('dist').value='110';
+   render();$('techMe').querySelector('.techButton[value="サーフィンラム"]').click();
+   $('techOutcome').querySelector('[data-outcome="ready"]').click();
+ });
+ await p.screenshot({path:'verification/calls.png',animations:'disabled'});
+ await p.setViewportSize({width:931,height:630});
+ await p.locator('#me').selectOption('バルシリーズ');
+ await p.locator('#foe').selectOption('スペシネフ');
+ await p.locator('#techMe .techButton[value="マイン"]').click();
+ await p.locator('[data-outcome="hit"]').click();
+ await p.locator('#techFoe .techButton[value="小玉"]').click();
+ await p.locator('[data-outcome="hit"]').click();
+ await p.locator('#techMe .techButton[value="ラピッド"]').click();
+ await p.locator('[data-outcome="hit"]').click();
+ assert.deepEqual(await p.evaluate(()=>[checkedMoves(0).length,checkedMoves(1).length]),[2,1]);
+ assert.ok(await p.evaluate(()=>['techMe','techFoe','matchSettings'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)&&
+   ['techMe','techFoe'].every(id=>new Set([...$(id).children].map(x=>x.offsetLeft)).size===2)&&
+   [...$('techList').querySelectorAll('.techButton')].every(n=>n.scrollWidth<=n.clientWidth+1&&n.offsetHeight<=40)&&
+   $('techMe').getBoundingClientRect().bottom<=document.querySelector('aside').getBoundingClientRect().bottom));
+ await p.locator('#techMe .techButton[value="ハウス（攻撃）"]').click();
+ await p.locator('[data-outcome="hit"]').click();
+ await p.locator('#techMe .techButton[value="ハウス（防御）"]').click();
+ await p.locator('[data-outcome="hit"]').click();
+ assert.equal(await p.locator('#techList .techClear').count(),0);
+ await p.locator('#techMe .techButton[value="リフレ"]').click();
+ await p.screenshot({path:'verification/quick-small.png',animations:'disabled'});
+ await p.locator('#detailTab').click();
+ assert.ok(await p.locator('#detailSettings').isVisible());
+ assert.ok(!await p.locator('#techList').isVisible());
+ await p.locator('#detailTab').press('ArrowLeft');
+ assert.ok(await p.locator('#techList').isVisible());
+ assert.equal(await p.evaluate(()=>checkedMoves(0).length),3);
+ assert.deepEqual(errors,[]);
+ console.log('View, voice, bursts, techniques, manual and automatic effects, rounds, score weighting and gains passed.');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

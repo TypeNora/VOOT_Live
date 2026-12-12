@@ -51,14 +51,19 @@ const root=path.resolve(process.argv[2]||'web');
    ok(heard.map(x=>x[0]).join()==='en1,en2'&&$('voiceEngine').disabled,'English voice pair');
    const btn=[...$('techMe').children].find(b=>b.value==='デルタエンド');
    const result=mode=>{btn.click();$('techOutcome').querySelector('[data-outcome="'+mode+'"]').click()};
-   for(const [key,re] of [['ready',/ready/i],['miss',/miss|wide|no connection/i],['hit',/hit|connect|target/i]]){
+   for(const [key,re] of [['ready',/looking for/i],['ready',/lining up/i],['ready',/aiming for/i],['miss',/miss|wide|no connection/i],['hit',/hit|connect|target/i]]){
      t+=1;result(key);
      ok(!latest.headline&&latest.analysis.includes('Delta End')&&re.test(latest.analysis)&&heard.at(-1)[0]==='en2','move '+key);
    }
    for(const i of [0,1]){
      t+=1;$('techOutcome').querySelector('[data-down="'+i+'"]').click();
-     ok(!latest.headline&&latest.analysis.includes(i?'opponent is down':'We’re down'),'down '+i);
+     ok(!latest.headline&&latest.analysis.includes(i?'Temjin is down':'Down.'),'down '+i);
    }
+   $('commentary').click();$('insight').click();heard.length=0;
+   t+=2;result('hit');
+   ok(!latest.headline&&!latest.analysis&&$('cast').hidden&&heard.some(([name,s])=>name==='en2'&&s.includes('Delta End')),'English speech with hidden subtitles');
+   const utterances=heard.length;$('commentary').click();$('insight').click();
+   ok(heard.length===utterances,'do not read the same line twice');
    ok(namedMoves.filter(x=>!['ハウス','🍈'].includes(x)).every(x=>EnglishCast.terms[x]),'missing English labels');
    const translate=c=>EnglishCast.lines(c,{band:2},splitCommentary(c)).join(' ');
    ok(/16 seconds/.test(translate(timeCall(16,{}))),'time');
@@ -92,6 +97,11 @@ const root=path.resolve(process.argv[2]||'web');
  assert(await page.evaluate(()=>!inputOptions.audio&&$('toRound').disabled&&$('toSwing').disabled&&!$('localPreview').hidden));
  const local=await page.evaluate(()=>Playback.sampleRect());assert(Math.abs(local.w/local.h-4/3)<.01);
  await page.click('#selectRegion');await select(local);
+ await page.click('#selectRegion2');await page.click('#matchTab');
+ assert(await page.evaluate(()=>{let reads=0;const old=readDisplay;
+   try{readDisplay=()=>reads++;Playback.localFrame()}finally{readDisplay=old}
+   return !Playback.editing&&reads===1&&Playback.sampleViews().length===1;
+ }),'resume local analysis on last confirmed region');
  await page.evaluate(()=>{inputTrack.dispatchEvent(new Event('ended'))});
  assert(await page.evaluate(()=>!Playback.local&&inputTrack.readyState==='ended'&&$('localPreview').hidden&&!vid));
  assert.deepEqual(errors,[]);

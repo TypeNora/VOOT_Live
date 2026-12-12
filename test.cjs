@@ -45,9 +45,9 @@ console.log(await p.evaluate(async()=>{
  reset(); t=12;
  const baseline=evaluate(null).score;
  segments=[{from:12,to:14,me:{shots:{melon:1}}}];
- render();check(!$('autoTech').checked&& !$('headline').textContent.includes('メロン')&&!$('analysis').textContent.includes('メロン')&&evaluate(null).score===baseline+3,'quiet scoring');
+ render();check(!$('autoTech').checked&& !$('headline').textContent.includes('メロン')&&!$('analysis').textContent.includes('メロン')&&evaluate(null).score===baseline+5,'quiet scoring');
  $('autoTech').click();
- render();check($('reason').textContent.includes('🍈')&&$('headline').hidden&&$('analysis').textContent.includes('メロン')&&$('analysis').textContent.includes('緑')&&evaluate(null).score===baseline+3,'analysis');
+ render();check($('reason').textContent.includes('🍈')&&$('headline').hidden&&$('analysis').textContent.includes('メロン')&&$('analysis').textContent.includes('緑')&&evaluate(null).score===baseline+5,'analysis');
  $('commentary').click();check($('headline').hidden&&!$('analysis').hidden,'analysis alone');
  $('insight').click();check($('analysis').hidden&&$('reason').hidden&&!$('panel').hidden,'meter only');
  $('meter').click();check($('panel').hidden,'all off');
@@ -73,6 +73,7 @@ console.log(await p.evaluate(async()=>{
  check(saved[oldKey]?.map===4,'legacy preserved');
  const storedKeys=Object.keys(saved);check(storedKeys.length===2,'unexpected saved values');
  check(!document.body.innerText.includes('脱衣中')&&!document.body.innerText.includes('巨大化成功'),'private rules');
+ $('voice').checked=false;
  const speech=[];
  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
   getVoices:()=>['実況者','解説者'].map(name=>({name,lang:'ja-JP',localService:true})),cancel(){speech.push('stop')},speak(u){speech.push(u.voice.name+u.text);u.onend()},speaking:false
@@ -80,10 +81,20 @@ console.log(await p.evaluate(async()=>{
  window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
  playing=true;vid='xxxxxxxxxxx';event=makeCall(t,'試合が動いた！','次の一手に注目です。');$('voice').click();
  check(speech.at(-2).startsWith('実況者')&&speech.at(-2).includes('試合が動いた。')&&speech.at(-1).includes('解説者次の一手'),'read enabled');
- $('commentary').click();$('insight').click();
- const size=speech.length;event={t,msg:['テスト','']};render();
- check(speech.length===size,'read disabled');
- $('voice').click();$('commentary').click();$('insight').click();playing=false;vid='';event=null;
+ for(const read of [true,false]){
+   if($('voice').checked!==read)$('voice').click();
+   for(const [showA,showB] of [[false,true],[false,false],[true,false],[true,true]]){
+     const count=speech.length;
+     if($('commentary').checked!==showA)$('commentary').click();
+     if($('insight').checked!==showB)$('insight').click();
+     check(speech.length===count,'switching captions does not interrupt speech');
+     t+=1;event=makeCall(t,'実況テスト。','解説テスト。','impact');render();
+     const lines=speech.slice(count).filter(s=>s!=='stop');
+     check(lines.join('/')===(read?'実況者実況テスト。/解説者解説テスト。':''),'voice independent of captions '+lines);
+     check($('headline').hidden!==showA&&$('analysis').hidden!==showB,'captions independent of voice');
+   }
+ }
+ playing=false;vid='';event=null;
  const calls=[];window.YT={Player:function(node,opts){calls.push(opts);this.playVideo=()=>{};this.getCurrentTime=()=>0;this.loadVideoById=(id,start)=>calls.push({videoId:id,playerVars:{start}})}};
  manual.clear();$('me').value=$('foe').value='';$('autoStage').checked=true;
  acceptURL('https://youtu.be/eN9CPRCcftI?t=27');
@@ -103,7 +114,7 @@ console.log(await p.evaluate(async()=>{
  $('autoStage').click();check(val('stage')==='UNDERSEA_PLANT','return auto mode');
  return 'commentary, speech, chapters, analysis, meter, time windows, legacy profiles, stage switching, URL cards passed';
 }));
-if(process.argv[2]){
+if(process.argv[2]&&require('node:fs').existsSync(process.argv[2]+'/maps/VERTEBRATE_SHAFT#05.jpg')){
  await p.evaluate(()=>{$('stage').value='VERTEBRATE_SHAFT#05';$('stage').onchange();$('showMap').click()});
  await p.locator('#mapImage').evaluate(img=>img.decode());
  assert.equal(await p.locator('#mapImage').evaluate(img=>img.naturalWidth),3850);

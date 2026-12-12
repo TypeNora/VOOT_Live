@@ -3,13 +3,24 @@
 <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PlatformTarget>x64</PlatformTarget>
 <NuGetAudit>true</NuGetAudit><NuGetAuditMode>all</NuGetAuditMode>
 </PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+  <PackageReference Include="Whisper.net" Version="1.9.1" />
+  <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" GeneratePathProperty="true"/>
+  <Content Include="models/ggml-base.bin" Condition="Exists('models/ggml-base.bin')" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+</ItemGroup>
+<Target Name="IncludeWhisperRuntime" AfterTargets="Publish">
+  <ItemGroup><WhisperCpu Include="$(PkgWhisper_net_Runtime)/build/win-x64/*.dll"/></ItemGroup>
+  <Copy SourceFiles="@(WhisperCpu)" DestinationFolder="$(PublishDir)runtimes/win-x64" SkipUnchangedFiles="true"/>
+</Target>
 <ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3065.39"/><Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
 <ItemGroup>
+  <Content Include="攻撃.csv" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="実行方法とIDEの開き方.md" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="取扱説明書.html" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="使い方.txt" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="大会実況の出典.md" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="match-data/*.json" CopyToOutputDirectory="PreserveNewest"/>
-  <Content Include="../../02_assets/VOOT/game-art/stages/VOOT_俯瞰マップデータ/*.jpg"
-           Link="web/maps/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
 </ItemGroup>
 <!-- WebView2 adds both UI controls. Its WPF control pulls a conflicting WindowsBase into WinForms builds. -->
 <Target Name="ExcludeUnusedWebView2Wpf" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UseWPF)' != 'true'">

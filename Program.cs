@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 class Live : Form {
  readonly VoicePeak voicePeak=new();
+ readonly LiveTranslation translation=new();
  readonly WebView2 view=new(){Dock=DockStyle.Fill};
  readonly System.Windows.Forms.Timer timer=new(){Interval=280};
  readonly TcpListener server=new(IPAddress.Loopback,18746);
@@ -21,7 +22,7 @@ class Live : Form {
  Live(bool testing,string? url){
  initialUrl=url;
  test=testing;Text="VOOT LIVE   /   オラタン実況";Width=1340;Height=900;MinimumSize=new Size(940,670);Controls.Add(view);
- Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();voicePeak.Cancel();server.Stop();};
+ Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
  }
  async Task Serve(TcpClient client){
  using(client)try{
@@ -58,7 +59,7 @@ class Live : Form {
  file=file.Replace("%23","#");
  var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
  var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
- if(!map&&!facts&&file is not ("index.html" or "app.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ if(!map&&!facts&&file is not ("index.html" or "app.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
  var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
  var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
  string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
@@ -80,7 +81,8 @@ class Live : Form {
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
- core.NavigationStarting+=(_,a)=>{a.Cancel=!IsApp(a.Uri);};
+ core.NavigationStarting+=(_,a)=>{a.Cancel=!IsApp(a.Uri);if(!a.Cancel)translation.Stop();};
+ core.ProcessFailed+=(_,_)=>translation.Stop();
  core.NewWindowRequested+=(_,a)=>a.Handled=true;
  core.WebMessageReceived+=async (_,a)=>{
  try{
@@ -89,6 +91,21 @@ class Live : Form {
  if(data.Length>16384)return;
  using var doc=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=12});
  if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+ if(doc.RootElement.TryGetProperty("translate",out var ts)){
+   if(!doc.RootElement.TryGetProperty("session",out var session)||session.ValueKind!=JsonValueKind.Number||!session.TryGetInt32(out var key))return;
+   if(ts.ValueKind==JsonValueKind.False)translation.Stop();
+   else if(ts.ValueKind==JsonValueKind.True&&!test){
+     void Notify(string status,string text){
+       if(!view.IsDisposed&&!IsDisposed)core.PostWebMessageAsJson(JsonSerializer.Serialize(new {translation=new{session=key,status,text}}));
+     }
+     voicePeak.Cancel();
+     await translation.StartAsync(core.BrowserProcessId,Notify);
+   }
+   return;
+ }
+ if(doc.RootElement.TryGetProperty("readMoves",out var moves)&&moves.ValueKind==JsonValueKind.True){
+   core.PostWebMessageAsJson(MoveSource.Read());return;
+ }
  if(doc.RootElement.TryGetProperty("peak",out var command)){
  var reply=await voicePeak.HandleAsync(command.Clone());
  if(reply!=null&&!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(reply);

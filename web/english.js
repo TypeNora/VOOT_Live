@@ -4,9 +4,18 @@
 const EnglishCast=(()=>{
  const pilots=['Raiden','Stein-Vok','Grys-Vok','Temjin','10/80 SP','Bal','Angelan','Specineff','Apharmd Striker','Apharmd Battler','Apharmd Commander','Cypher','Fei-Yen Kn','Dordray','Ajim'];
  const terms={
+   '大バズ':'Huge Bazuuka','しゃがバズ':'Crouch Bazuuka','バルカン':'Vulcan','ボム':'Bomb','バキュラ':'Bakyura','置きグレ':'Placed Grenade',
    '前ビ':'Forward beam','前スラ':'Forward slide','斜めスラ':'Diagonal slide','近接':'Melee',
    '高速レーザー':'Quick Laser','ネット':'Laser Net','メロン':'Melon','大メロン':'Big Melon','ミニ核':'Mini Nuke','S核':'S Nuke',
-   'サーフィンラム':'Surfing Ram','メガスピンソード':'Mega Spin Sword','バスター':'Buster','空前ボム':'Air Dash Bomb','スライドRW':'Sliding Right Weapon','カッター':'Cutter',
+   'サーフィンラム':'Surfing Ram','メガスピンソード':'Mega Spin Sword','バスター':'Buster','空前ボム':'Air Dash Bomb','スライドRW':'Sliding Right Weapon',
+   'バックスラグラボム':'Back Slide Ground Bomb','Vレーザー':'V Laser','脱衣':'Armor Purge','Wレーザー':'Double Laser',
+   'マクロス':'Macross','マラカス':'Maracas','サメ':'Shark','セクシーマイン':'Sexy Mine',
+   'エクロージョンモード':'Eclosion Mode','ブレス竜':'Breath Dragon','大鎌':'Great Scythe','真鎌':'True Scythe',
+   '特攻':'Charge','デスモード':'Death Mode','LT竜巻':'LT Tornado','サッカーボム':'Soccer Bomb',
+   'ライダーキック':'Rider Kick','ライダーパンチ':'Rider Punch','空前グレ':'Air Dash Grenade','ジャンプ縦カッター':'Jumping Vertical Cutter',
+   'SLC':'SLC','空中近接':'Air Melee','RTCW':'RT Center Weapon','変形':'Transformation',
+   'ドリル':'Drill','クロー':'Claw','ドリル特攻':'Drill Charge','CD特攻':'CD Charge',
+   '巨大化':'Giant Mode','メガスピンドリル':'Mega Spin Drill','ちらし':'Scatter',
    'グライディングラム':'Gliding Ram','ラピッド':'Rapid Laser','リフレ':'Reflect Laser','高速近接':'Quick Melee','エビ燕':'Ebi Tsubame',
    'デルタエンド':'Delta End','ブラックホール':'Black Hole','ウニ':'Urchin','マイン':'Mine','ハウス（攻撃）':'Offensive House','ハウス（防御）':'Defensive House',
    '双竜':'Twin Dragons','大氷柱':'Giant Icicle','大玉':'Large Orb','小玉':'Small Orb','鬼火':'Will-o’-the-wisp','ハイパー化':'Hyper Mode',
@@ -71,17 +80,19 @@ const EnglishCast=(()=>{
    const pov='We’re watching from '+side(0)+'’s perspective.';
    const prefix=c.viewIntro?pov+' ':'';
    if(c.quickId?.startsWith('down/')){
-     return ['',c.quickId==='down/1'?'The opponent is down. '+pick('Time to choose the distance.','Watch the recovery.','Where will they get up?'):
-       'We’re down. '+pick('Watch the opponent as we get up.','The next move matters.','Where can we recover safely?')];
+     const who=c.quickId==='down/1'&&val('foe')&&name(0)!==name(1)?name(1)+' is down. ':'Down. ';
+     return ['',who+pick('Watch the recovery.','The next move matters.','Where will the action resume?')];
    }
    if(c.tech){
-     const {i,label,outcome}=c.tech,move=terms[label]||'Special move';
+     const {i,label,outcome}=c.tech,kind=moveKind(i,label),move=moveDef(i,label)?.en||(Object.hasOwn(terms,label)?terms[label]:label);
      const shot=(i?b+' uses ':'')+move;
      const hit=outcome==='hit',miss=outcome==='miss';
-     if(outcome==='ready')return ['',(i?b+' has '+move+' ready.':move+' is ready.')+' '+pick('It can come out at any moment.','When will they use it?','The timing is up to them.')];
+     if(outcome==='launch')return ['',(i?b:a)+' uses '+move+'.'];
+     if(outcome==='ready')return ['',(i?b:a)+[' is looking for ',' is lining up ',' is aiming for '][c.variant%3||0]+move+'.'];
      if(label==='ハウス（防御）')return ['',(i?b:'Our pilot')+(hit?' holds on with House.':' can’t stop it with House.')];
-     if(activationMoves.includes(label))return ['',(i?b:'Our pilot')+(hit?' activates ':' fails to activate ')+move+'.'];
-     if(['マイン','ウニ'].includes(label))return ['',shot+'. '+pick('Shots everywhere.','The barrage gets thicker.','Bal is filling the arena.')+(hit?' A hit.':miss?' No hit.':'')];
+     if(kind==='防御')return ['',(i?b:'Our pilot')+(hit?' holds on with ':' can’t stop it with ')+move+'.'];
+     if(kind==='強化')return ['',(i?b:'Our pilot')+(hit?' activates ':' fails to activate ')+move+'.'];
+     if(kind==='弾幕')return ['',shot+'. '+pick('Shots everywhere.','The barrage gets thicker.','The arena fills with shots.')+(hit?' A hit.':miss?' No hit.':'')];
      const end=hit?pick('A clean hit.','It connects.','Right on target.'):miss?pick('It misses.','Just wide.','No connection.'):outlook();
      return ['',shot+'. '+end];
    }
@@ -133,6 +144,11 @@ const EnglishCast=(()=>{
  }
  function lines(c,battle,original){
    if(!c)return ['',''];
+   if(c.kind==='correction'){
+     const [a,b]=c.sides.map(n=>pilots[machines.indexOf(seriesName(n))]||n);
+     const parts=[a&&'We’re on '+a,b&&'the opponent is '+b,c.stage&&'the stage is '+c.stage.replaceAll('_',' ')].filter(Boolean);
+     return ['Correction. '+cap(parts.join(', '))+'.',''];
+   }
    if(!c.english){
      const lines=make(c,battle,original);
      const i=lines[0]?0:1;

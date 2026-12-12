@@ -36,14 +36,51 @@ const Durability=(()=>{
 // Internal facts use the viewpoint of their owner. Unknown is distinct from false.
 // The unit is the default meter point (one percentage point of life). These are tuning defaults.
 const Battle=(()=>{
- const points=3,small=1,many=4,nearHalf=5,recentDodge=.8;
+ const points=3,many=4,nearHalf=5,recentDodge=.8;
+ // The button colour, the reference table and the score use one list.
+ const launchPoints={
+   'ライデン':{ネット:1,バックスラグラボム:3,脱衣:10},
+   'シュタインボック':{メロン:5,大メロン:5},
+   'グリスボック':{ミニ核:1,S核:5},
+   'バルシリーズ':{マイン:1,ウニ:1,バルカン:1,'ハウス（攻撃）':1,'ハウス（防御）':1,セクシーマイン:3},
+   'エンジェラン':{ブレス竜:1,双竜:5,大氷柱:5,エクロージョンモード:5},
+   'スペシネフ':{小玉:1,鬼火:5,大玉:5,デスモード:{
+     text:'相手の体力が15％以下で＋5点、15％超〜20％で＋3点、20％超〜25％で＋1点',
+     score:(_,opponent)=>{
+       const hp=opponent.hp;
+       return !Number.isFinite(hp)||hp<0||hp>25?0:hp<=15?5:hp<=20?3:1;
+     }
+   }},
+   'アファームドST':{置きグレ:1},
+   'アファームドBT':{LT竜巻:1},
+   'サイファー':{変形:{
+     text:'体力を50％以上リードし、残り30秒以内で＋3点。両方を満たし、相手がアファームドBTなら＋5点',
+     score:(self,opponent,seconds)=>{
+       if(!Number.isFinite(seconds)||seconds<0||seconds>30||!Number.isFinite(self.hp)||
+          !Number.isFinite(opponent.hp)||self.hp-opponent.hp<50)return 0;
+       return opponent.name==='アファームドBT'?5:3;
+     }
+   }},
+   'フェイイェンKn':{ハイパー化:3},
+   'ドルドレイ':{ドリル:1,クロー:1,巨大化:10},
+   'アジム':{ボム:1,バキュラ:1}
+ };
+ function launchRule(type,label){
+   const row=launchPoints[bal(type)?'バルシリーズ':type];
+   if(type&&bal(type)&&label==='ハウス')label='ハウス（攻撃）';
+   return row&&Object.hasOwn(row,label)?row[label]:0;
+ }
+ function launchValue(type,label,self={},opponent={},seconds=null){
+   const rule=launchRule(type,label);
+   return typeof rule==='number'?rule:rule.score(self,opponent,seconds);
+ }
  const bal=name=>['バルシリーズ','バルバドス','バルバロス'].includes(name);
  const move={
    'スペシネフ':{大玉:'orb',RTLW:'orb',CRTLW:'orb',しゃがみRTLW:'orb',
      小玉:'smallOrb',スライドLW:'smallOrb',しゃがみLW:'smallOrb',立ちLW:'smallOrb',鬼火:'flames',旋回LW:'flames'},
    'シュタインボック':{'🍈':'melon',メロン:'melon',CRTCW:'melon'},
    'エンジェラン':{大氷柱:'ice',双竜:'dragons',双龍:'dragons'},
-   'テムジン':{カッター:'cutter',バスター:'バスター',空前ボム:'空前ボム',スライドRW:'スライドRW'},
+   'テムジン':{バスター:'バスター',空前ボム:'空前ボム',スライドRW:'スライドRW'},
    'バルシリーズ':{'ハウス(攻撃)':'houseAttack','ハウス(防御)':'houseDefense',リング:'ring',デルタエンド:'delta',デルタ:'delta',ピラミッド:'delta',マイン:'mine',LW:'mine',LW系:'mine',ウニ:'urchin',CLW:'urchin',CLW系:'urchin'}
  };
  function projectile(name,label){
@@ -88,12 +125,12 @@ const Battle=(()=>{
    const {now,distance,labels='',counts=[]}=state;
    const sides=[state.me,state.foe].map(s=>({...s,shots:{...s.shots}}));
    applyInput(sides,labels,counts);
-   const events=[];
+   const events=[],sustained=new Set();
    sides.forEach((s,i)=>{
      const opponent=sides[1-i],n=s.name;
      // A recent button press is a temporary fact. It is not a repeated shot
      // and cannot on its own confirm a hit or a trap.
-     const active=s.checkedMoves||[];
+     const active=[...(s.checkedMoves||[]),...(s.launchedMoves||[])];
      const a={...s.shots};
      if(n==='スペシネフ'&&(active.includes('小玉')||active.includes('大玉'))){
        if(!active.includes('大玉')){delete a.orb;delete s.shots.orb}
@@ -103,28 +140,47 @@ const Battle=(()=>{
        const key=projectile(n,label);
        if(key)a[key]=key==='flames'?2:1;
      }
-     const emit=(label,weight=points)=>events.push([(i?'相手':'自機')+'・'+label,(i?-1:1)*weight]);
+     const emit=(label,weight=points,fixed=false)=>{
+       const item=[(i?'相手':'自機')+'・'+label,(i?-1:1)*weight];
+       events.push(item);
+       if(fixed)sustained.add(item);
+     };
+     // Merge a visual observation and a button press before scoring. Neither
+     // selecting HIT nor reading another frame creates another projectile.
+     const deployed=new Map(active.filter(label=>launchRule(n,label)).map(label=>[label,label]));
      if(n==='スペシネフ'){
-       if(a.orb>0)emit('大玉が残っている');
-       if(a.flames>=2)emit('複数の鬼火が残っている');
+       if(a.orb>0)deployed.set('大玉','大玉が残っている');
+       if(a.flames>=2)deployed.set('鬼火','複数の鬼火が残っている');
      }
-     if(n==='シュタインボック'&&active.includes('大メロン'))emit('大メロンが残っている');
-     else if(n==='シュタインボック'&&a.melon>0)emit('🍈が残っている');
+     if(n==='シュタインボック'&&active.includes('大メロン')){
+       deployed.delete('メロン');deployed.set('大メロン','大メロンが残っている');
+     }else if(n==='シュタインボック'&&a.melon>0)deployed.set('メロン','🍈が残っている');
      if(n==='エンジェラン'){
-       if(a.ice>0)emit('大氷柱が残っている');
-       if(a.dragons>0)emit('双竜が残っている');
-       if(s.wings===true)emit('エクロージョンモード');
+       if(a.ice>0)deployed.set('大氷柱','大氷柱が残っている');
+       if(a.dragons>0)deployed.set('双竜','双竜が残っている');
+       if(s.wings===true)deployed.set('エクロージョンモード','エクロージョンモード');
      }
      if(bal(n)){
        const total=s.fieldCount??((a.mine||0)+(a.urchin||0));
-       if(a.houseAttack>0)emit('ハウス（攻撃）',small);
-       else if(a.houseDefense>0)emit('ハウス（防御）',small);
-       if(total>=many||active.includes('マイン')||active.includes('ウニ'))emit((a.mine&&a.urchin?'マインとウニ':a.urchin?'ウニ':a.mine?'マイン':'マイン・ウニ')+'を多数展開',small);
+       if(!active.some(label=>label.startsWith('ハウス'))){
+         if(a.houseAttack>0)deployed.set('ハウス（攻撃）','ハウス（攻撃）');
+         else if(a.houseDefense>0)deployed.set('ハウス（防御）','ハウス（防御）');
+       }
+       deployed.delete('マイン');deployed.delete('ウニ');
+       if(total>=many||active.includes('マイン')||active.includes('ウニ')){
+         const field=a.mine&&a.urchin?'マインとウニ':a.urchin?'ウニ':a.mine?'マイン':'マイン・ウニ';
+         deployed.set(a.urchin?'ウニ':'マイン',field+'を多数展開');
+       }
        if(n!=='バルバロス'&&s.deltaTrapped===true)emit('デルタエンドで閉じ込めた');
+     }
+     if(n==='フェイイェンKn'&&s.hyper===true&&Number.isFinite(s.hp)&&Math.abs(s.hp-50)<=nearHalf)
+       deployed.set('ハイパー化','ハイパー化中');
+     for(const [label,description] of deployed){
+       const points=launchValue(n,label,s,opponent,state.seconds);
+       if(points)emit(description,points,true);
      }
      if(n==='ライデン'){
        if(Number.isFinite(distance)&&distance>=0&&distance<=200&&s.cwFired===false)emit('距離200以内でCWを温存');
-       if(s.armorOff===true)emit('脱衣中');
      }
      if(s.behind===true)emit('背後を取った');
      if(Number.isFinite(s.dodgedDashAt)&&now>=s.dodgedDashAt&&now-s.dodgedDashAt<=recentDodge){
@@ -134,11 +190,8 @@ const Battle=(()=>{
      if(s.inRange===true&&opponent.stunned===true)emit('射程内の相手がしびれている');
      if(s.invincible===true&&s.near===true)emit('無敵状態で接近');
      if(/^アファームド(ST|BT|C)$/.test(n)&&(s.hyper===true||active.includes('ハイパー化')))emit('ハイパー化中');
-     if(n==='フェイイェンKn'&&s.hyper===true&&Number.isFinite(s.hp)&&Math.abs(s.hp-50)<=nearHalf)
-       emit('ハイパー化中');
-     if(n==='ドルドレイ'&&s.giant===true)emit('巨大化成功');
    });
-   return {sides,factors:events,attacks:sides.map(attacks)};
+   return {sides,factors:events,sustained,attacks:sides.map(attacks)};
  }
  const descriptions={
    orb:['大玉','大きな紫の球が残り、回り込む進路を狭めます。'],
@@ -152,13 +205,15 @@ const Battle=(()=>{
    mine:['マイン','マインを置いた場所を避けさせ、移動先を絞ります。'],
    urchin:['ウニ','ウニが残った場所に踏み込むと危険です。'],
    field:['マインかウニ','複数の弾が残り、安全に動ける場所が狭まります。'],
-   cutter:['カッター','横に広がる青い刃です。横移動の先まで届きます。'],
    ring:['リング','輪を連ねる射撃です。ビットからも狙えます。'],
    melee:['近接','近接を選びました。相手の向きと間合いに注目です。'],
    delta:['デルタエンド','ビットを結んだ光で相手を囲い、逃げ道を制限します。']
  };
  function weapon(s,name){
    if(typeof name!=='string'||!name.trim())return null;
+   // These two transformations require a button press, even for saved observations.
+   if(s.name==='ライデン'&&['脱衣','装甲パージ','armorOff'].includes(name)||
+      s.name==='ドルドレイ'&&['巨大化','giant'].includes(name)||s.name==='テムジン'&&['カッター','cutter'].includes(name))return null;
    const key=projectile(s.name,name)||name;
    const [label,note]=Object.hasOwn(descriptions,key)?descriptions[key]:[key.trim().slice(0,24),Comeback.explain(s.name,key)];
    const type=Comeback.category(s.name,label);
@@ -178,7 +233,7 @@ const Battle=(()=>{
    }
    return [...choices.values()];
  }
- return {measure:state=>read(state).factors,read,weapon};
+ return {measure:state=>read(state).factors,read,weapon,launchPoints,launchRule,launchValue};
 })();
 
 const seriesName=n=>['バルバロス','バルバドス'].includes(n)?'バルシリーズ':n;
@@ -371,18 +426,130 @@ const Comeback=(()=>{
  return {evaluate,options,identify,explain,prepare,category,moves};
 })();
 
+// Share the two-line budget between the app, OBS and translated captions.
+// Measure the actual wrapping after WebView has applied its fonts and zoom.
+function captionLayout(box){
+ const rows=['headline','detail','analysis'].map(id=>box.querySelector('#'+id));
+ const screen=box.closest('#screen');
+ let source=['','',''],mode=null,timer;
+ function layout(){
+   clearTimeout(timer);
+   box.classList.remove('wideCaption');
+   const active=[];
+   rows.forEach((row,i)=>{
+     row.style.removeProperty('font-size');
+     row.hidden=!source[i];
+     if(row.textContent!==source[i])row.textContent=source[i];
+     if(source[i])active.push(row);
+   });
+   if(!active.length||!box.getClientRects().length)return;
+   const limit=active.length===1?2:1;
+   const fits=row=>row.getBoundingClientRect().height<=parseFloat(getComputedStyle(row).lineHeight)*limit+.6&&row.scrollWidth<=row.clientWidth+1;
+   if(mode&&!active.every(fits))box.classList.add('wideCaption');
+   const pages=[];
+   for(const row of active){
+     if(fits(row))continue;
+     const size=parseFloat(getComputedStyle(row).fontSize);
+     let lo=Math.min(size,Math.max(13,size*.72)),hi=size;
+     row.style.fontSize=lo+'px';
+     if(fits(row)){
+       // Largest readable size that fits, without cutting off the sentence.
+       while(hi-lo>.35){
+         const mid=(hi+lo)/2;
+         row.style.fontSize=mid+'px';
+         if(fits(row))lo=mid;else hi=mid;
+       }
+       row.style.fontSize=lo+'px';
+       continue;
+     }
+     // A long live translation can exceed two lines even at the minimum
+     // size. Show successive phrases and retain the full text in history.
+     const chunks=[],chars=Array.from(row.textContent);
+     while(chars.length){
+       let a=0,b=chars.length+1;
+       while(b-a>1){
+         const mid=Math.floor((a+b)/2);
+         row.textContent=chars.slice(0,mid).join('');
+         if(fits(row))a=mid;else b=mid;
+       }
+       if(a<chars.length){
+         for(let k=a;k>a*.66;k--)if(/[\s、。！？,.!?]/u.test(chars[k-1])){a=k;break}
+       }
+       chunks.push(chars.splice(0,Math.max(1,a)).join(''));
+     }
+     row.textContent=chunks[0];
+     pages.push({row,chunks});
+   }
+   if(pages.length){
+     const count=Math.max(...pages.map(p=>p.chunks.length));
+     let page=0;
+     function next(){
+       page++;
+       for(const {row,chunks} of pages)if(chunks[page])row.textContent=chunks[page];
+       if(page+1<count)timer=setTimeout(next,delay);
+     }
+     const delay=Math.min(1800,Math.floor(7000/count));
+     timer=setTimeout(next,delay);
+   }
+ }
+ new ResizeObserver(layout).observe(box.parentElement);
+ document.fonts?.addEventListener('loadingdone',layout);
+ return function show({headline='',detail='',analysis=''}){
+   if(headline&&detail&&analysis){analysis=detail+'　'+analysis;detail=''}
+   const lines=[headline,detail,analysis].map(x=>x||'');
+   const split=screen?.classList.contains('split')&&!box.matches('.editing,.dragging');
+   if(mode===split&&lines.every((text,i)=>text===source[i]))return;
+   source=lines;mode=split;
+   layout();
+ };
+}
+
+// The last label is fully transparent at the first frame of the score change.
+const gainTiming={rise:1200,hold:140,fade:110,stagger:380,fill:240};
+const gainVanish=gainTiming.rise+gainTiming.hold+gainTiming.fade;
 // Both the preview and the OBS browser source receive the same ordered feed.
 // Keep existing rows alive between updates, including changes to their points.
 const GainLines=(()=>{
  const pending=new WeakMap();
+ function rise(holder,items){
+   const old=new Map([...holder.children].map(node=>[node.dataset.key,node]));
+   for(const [key,node] of old)if(!items.some(item=>item.key===key))node.remove();
+   const rail=document.getElementById('bar').parentElement.getBoundingClientRect();
+   const {hold,fade,stagger}=gainTiming;
+   const clock=holder.arrival;
+   const fresh=items.filter(({line,key})=>old.get(key)?.textContent!==line);
+   // Stagger only new labels. Each leaves the same point and stops on the
+   // same upper edge, with the last fade ending on the shared clock.
+   const rise=gainTiming.rise-(fresh.length-1)*stagger;
+   const duration=rise+hold+fade;
+   for(const [index,{line,key}] of fresh.entries()){
+     const node=old.get(key)||document.createElement('div');
+     node.dataset.key=key;node.textContent=line;
+     if(!node.parentNode)holder.append(node);
+     node.getAnimations().forEach(a=>a.cancel());
+     const y=rail.top-node.getBoundingClientRect().top;
+     const move=(dy,opacity,ms)=>({transform:'translateY('+dy+'px)',opacity,offset:ms/duration});
+     const a=node.animate([
+       move(0,0,0),move(y*.12,1,rise*.12),move(y,1,rise),
+       move(y,1,rise+hold),move(y,0,duration)
+     ],{duration,delay:index*stagger,fill:'both'});
+     node.classList.remove('landed');
+     a.onfinish=()=>node.classList.add('landed');
+     if(clock?.currentTime>0)a.currentTime=clock.currentTime;
+   }
+ }
  function draw(holder,text,epoch){
+   if(holder.classList.contains('dragging'))return;
    const prev=pending.get(holder);
-   if(prev?.epoch===epoch&&prev?.text===text)return;
-   if(prev?.epoch!==epoch)holder.replaceChildren();
-   const state={text,epoch,next:prev&&prev.epoch===epoch?prev.next:0};
+   const rising=!!holder.closest('.topView:not(.placing)')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+   const same=prev?.epoch===epoch&&prev?.rising===rising;
+   if(same&&prev.text===text)return;
+   if(!same)holder.replaceChildren();
+   const state={text,epoch,rising,next:same?prev.next:0};
    pending.set(holder,state);
    const lines=text?text.split('\n').slice(-3):[];
    const items=lines.map(line=>({line,key:line.replace(/ ＋[\d.]+$/,'')}));
+   if(rising){rise(holder,items);return}
 
    const children=[...holder.children];
    const old=new Map(children.map(node=>[node.dataset.key,node]));
@@ -412,7 +579,7 @@ const GainLines=(()=>{
        if(node.textContent!==line)node.textContent=line;
        if(holder.children[index]!==node)holder.insertBefore(node,holder.children[index]||null);
      }
-     // The first row sits at the bottom. Stagger simultaneous arrivals so
+     // The first row sits at the chosen edge. Stagger simultaneous arrivals so
      // each new line is legible as it crosses the midpoint of the picture.
      const surface=holder.closest('#screen')?.getBoundingClientRect();
      const middle=surface?surface.top+surface.height/2:innerHeight/2;
@@ -424,7 +591,8 @@ const GainLines=(()=>{
          continue;
        }
        const rect=node.getBoundingClientRect();
-       const dy=Math.min(0,middle-rect.top-rect.height/2);
+       const offset=middle-rect.top-rect.height/2;
+       const dy=Math.min(0,offset);
        const now=performance.now(),delay=Math.max(0,state.next-now);
        state.next=now+delay+360;
        node.animate([{opacity:0},{opacity:1}],{duration:380,delay,fill:'backwards'});
@@ -437,3 +605,210 @@ const GainLines=(()=>{
  }
  return {draw};
 })();
+
+// Coordinates describe the free space after subtracting the item's size.
+// All placements use the full picture on the app and the OBS browser source.
+function pictureLayout(surface){
+ const get=id=>document.getElementById(id);
+ const panel=get('panel'),home=panel.parentNode,after=panel.nextSibling;
+ const gains=[get('gainMe'),get('gainFoe')];
+ const defaults={
+   sideMe:{x:0,y:98},sideFoe:{x:100,y:98},panel:{x:50,y:20},
+   gainMe:{x:10,y:96},gainFoe:{x:90,y:96}
+ };
+ const keys=Object.keys(defaults);
+ // Keep the upper stack independent of any dragged lower placements.
+ const slot=(id,mode)=>mode==='top'?'top-'+id:id;
+ const slots=keys.concat(['top-panel','top-gainMe','top-gainFoe']);
+ const clamp=n=>Math.max(0,Math.min(100,n));
+ function normalize(raw){
+   const mode=['sides','float','top'].includes(raw?.mode)?raw.mode:'bottom';
+   const points={};
+   for(const id of slots){
+     const p=raw?.points?.[id];
+     if(Number.isFinite(p?.x)&&Number.isFinite(p?.y))points[id]={x:clamp(p.x),y:clamp(p.y)};
+   }
+   const result={mode,points};
+   if(typeof raw?.merge==='boolean')result.merge=raw.merge;
+   if(Number.isFinite(raw?.transparency)&&raw.transparency>0)result.transparency=clamp(raw.transparency);
+   return result;
+ }
+ function make(parent,kind,cls){
+   const node=document.createElement(kind);
+   node.className=cls;parent.append(node);
+   return node;
+ }
+ const sides=['sideMe','sideFoe'].map((id,i)=>{
+   const node=make(surface,'div','sideMeter');
+   node.id=id;node.hidden=true;
+   node.setAttribute('role','meter');
+   node.setAttribute('aria-valuemin','-100');node.setAttribute('aria-valuemax','100');
+   const tag=make(node,'div','sideTag');
+   const name=make(tag,'strong','sideName'),value=make(tag,'span','sideScore');
+   const track=make(node,'div','sideTrack'),fill=make(track,'i','sideFill');
+   return {node,name,value,fill};
+ });
+ const update=(el,str)=>{if(el.textContent!==str)el.textContent=str};
+ function position(el,p){
+   el.classList.remove('midline');
+   el.classList.toggle('placed',!!p);
+   if(!p)return;
+   el.style.setProperty('--px',String(p.x/100));
+   el.style.setProperty('--py',String(p.y/100));
+ }
+ function origin(id,mode){
+   if(id==='panel'&&mode==='top')return {x:50,y:0};
+   if(id==='gainMe'||id==='gainFoe'){
+     if(mode==='top')return {x:id==='gainMe'?100*14/78:100*64/78,y:55};
+     if(mode!=='sides')return {x:id==='gainMe'?1.5:98.5,y:98};
+   }
+   return defaults[id];
+ }
+ const track=get('bar').parentElement,red=get('bar');
+ const reserved=document.createElement('i');
+ reserved.className='reservedGain';
+ reserved.setAttribute('aria-hidden','true');
+ red.after(reserved);
+ const piece=make(panel,'i','mergePiece');
+ piece.setAttribute('aria-hidden','true');piece.hidden=true;
+ const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+ let previous=null,flight=null;
+ function showValue({score,description,label}){
+   panel.dataset.side=score>0?'me':score<0?'foe':'even';
+   track.setAttribute('aria-valuenow',String(Math.max(-100,Math.min(100,score))));
+   track.setAttribute('aria-valuetext',description);
+   update(get('leadPoints'),label);
+ }
+ function stopFlight(){
+   if(!flight)return;
+   for(const gain of gains)delete gain.arrival;
+   flight.move.cancel();flight.fill.cancel();flight.contact.cancel();flight.reserve.cancel();
+   flight=null;piece.hidden=true;
+ }
+ // The arriving segment occupies exactly the interval between the old
+ // and new colour boundaries. Retarget a burst without resetting its clock.
+ function merge(from,to){
+   const side=Number(to<from),lane=gains[side].getBoundingClientRect();
+   const frame=surface.getBoundingClientRect(),rail=track.getBoundingClientRect();
+   const width=Math.abs(to-from)*rail.width/100;
+   if(!width||!rail.height){stopFlight();return}
+   const inset=Math.min(lane.width/4,frame.width*.04);
+   const center=rail.left+(from+to)*rail.width/200;
+   const x=(side?lane.right-inset:lane.left+inset)-center;
+   const y=lane.top+lane.height/6-rail.top-rail.height*.5;
+   piece.classList.toggle('blue',!!side);
+   piece.style.left=Math.min(from,to)+'%';
+   piece.style.width=Math.abs(to-from)+'%';
+   // Preview the net change inside the gauge, below the names and centre mark.
+   // Anchor the far edge so the growing colour replaces the white pixels.
+   reserved.style.left=piece.style.left;
+   reserved.style.width=piece.style.width;
+   reserved.style.transformOrigin=side?'left':'right';
+   const small=Math.min(1,frame.width*.09/width);
+   const duration=gainVanish+gainTiming.fill;
+   const contact=gainTiming.rise/duration,change=gainVanish/duration;
+   const move=[
+     {transform:'translate('+x+'px,'+y+'px) scale('+small+',.22)',opacity:0},
+     {transform:'translate('+x+'px,'+y*.83+'px) scale('+small+',.27)',opacity:1,offset:.16},
+     {transform:'translate('+x*.58+'px,'+y*.37+'px) scale('+small+',.36)',opacity:1,offset:.48},
+     {transform:'translateY('+Math.sign(y)*76+'%) scale(1,.52)',opacity:1,offset:contact},
+     {transform:'translateY('+Math.sign(y)*76+'%) scale(1,.52)',opacity:1,offset:change},
+     {transform:'translateY(0) scale(1,1)',opacity:1,offset:.94},
+     {transform:'translateY(0) scale(1,1)',opacity:0}
+   ];
+   const fill=[{width:from+'%'},{width:from+'%',offset:change},{width:to+'%'}];
+   const preview=[
+     {opacity:0,transform:'scaleX(1)'},{opacity:0,offset:contact},
+     {opacity:1,offset:contact},{opacity:1,transform:'scaleX(1)',offset:change},
+     {opacity:1,transform:'scaleX(0)'}
+   ];
+   if(flight){
+     flight.move.effect.setKeyframes(move);
+     flight.fill.effect.setKeyframes(fill);
+     return;
+   }
+   const current=flight={from,side,move:piece.animate(move,duration),fill:red.animate(fill,duration),
+     reserve:reserved.animate(preview,duration),
+     contact:track.animate([],{duration:gainVanish})};
+   for(const gain of gains)gain.arrival=current.contact;
+   current.contact.finished.then(()=>{if(current===flight)showValue(previous)},()=>{});
+   current.fill.onfinish=()=>{if(current===flight){stopFlight();showValue(previous)}};
+ }
+ function drawShare(out,top,share,score){
+   const stable=top&&!out.final&&!surface.classList.contains('placing')&&!reduceMotion.matches;
+   const id=out.gainEpoch;
+   const reset=!stable||!previous?.stable||previous.id!==id||previous.left!==out.left||previous.right!==out.right;
+   if(reset)stopFlight();
+   else if(previous.share!==share){
+     // A reversal never leaves the former leader's pending gain on screen.
+     if(flight?.contact.playState==='finished')stopFlight();
+     const from=flight?.from??previous.share;
+     if(flight&&flight.side!==Number(share<from))stopFlight();
+     const newLabel=out.gains?.some((text,i)=>text&&text!==previous.gains?.[i]);
+     if(flight||newLabel||Math.abs(share-from)>=.25)merge(from,share);else stopFlight();
+   }
+   previous={share,stable,id,left:out.left,right:out.right,score,gains:out.gains,description:out.score||'互角',
+     label:out.final&&score?out.score:!score?'互角':'＋'+Math.abs(score)+'点'};
+   track.style.setProperty('--red-share',share+'%');
+   piece.hidden=!flight||out.caption?.layout?.merge!==true;
+   if(!flight||flight.contact.playState==='finished')showValue(previous);
+ }
+ function draw(out){
+   const {mode,points,transparency=0}=normalize(out.caption?.layout);
+   const opacity=String((100-transparency)/100);
+   panel.style.opacity=opacity;
+   const on=!!out.on,vertical=on&&mode==='sides',top=on&&mode==='top',floating=top||on&&mode==='float';
+   panel.hidden=!on||vertical;
+   surface.classList.toggle('sideView',vertical);
+   surface.classList.toggle('topView',top);
+   panel.classList.toggle('floatMeter',floating);
+   panel.classList.toggle('topMeter',top);
+   // Reuse the original horizontal gauge including its text and indicator.
+   if(floating&&panel.parentNode!==surface)surface.append(panel);
+   if(!floating&&panel.parentNode!==home)home.insertBefore(panel,after);
+   position(panel,floating&&(points[slot('panel',mode)]||origin('panel',mode)));
+   const score=Number.isFinite(out.value)?out.value:0;
+   const pos=Number.isFinite(out.position)?clamp(out.position):clamp(50-score/2);
+   const share=out.final&&score!==0?(score>0?100:0):100-pos;
+   for(const [i,{node,name,value,fill}] of sides.entries()){
+     const gain=gains[i];
+     gain.hidden=!on;
+     const saved=points[slot(gain.id,mode)];
+     position(gain,saved||((vertical||top)&&origin(gain.id,mode)));
+     gain.classList.toggle('midline',top&&!saved);
+     node.hidden=!vertical;
+     node.style.opacity=opacity;
+     const n=i?-score:score,level=i?100-share:share;
+     const label=(i?out.right:out.left)||(i?'2P':'1P');
+     const status=!n?'互角':out.final?(n>0?'勝利':'敗北'):(n>0?'＋':'−')+Math.abs(n)+'点';
+     if(!vertical)continue;
+     position(node,points[node.id]||defaults[node.id]);
+     update(name,label);update(value,status);
+     node.classList.toggle('winning',!!out.final&&n>0);
+     node.classList.toggle('trailing',n<0);
+     node.setAttribute('aria-label',label+'の評価');
+     node.setAttribute('aria-valuenow',String(Math.min(100,Math.max(-100,n))));
+     node.setAttribute('aria-valuetext',status);
+     fill.style.height=level+'%';
+   }
+   drawShare(out,top,share,score);
+ }
+ // Keep the default gain stacks clear of long captions. Explicitly placed
+ // stacks stay put even when the wording or size of a subtitle changes.
+ function clearCaptions(out){
+   const box=get('cast');
+   for(const [i,el] of gains.entries()){
+     el.style.removeProperty('translate');
+     const layout=out.caption?.layout;
+     if(layout?.mode==='top')continue;
+     if(!out.gains?.[i]||layout?.points?.[slot(el.id,layout.mode)]||box.hidden||surface.classList.contains('placing'))continue;
+     const a=el.getBoundingClientRect(),b=box.getBoundingClientRect();
+     if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top){
+       const top=surface.getBoundingClientRect();
+       const dy=b.top-a.bottom-3;
+       el.style.translate='0 '+(a.top+dy>=top.y?dy:Math.min(b.bottom-a.top+3,top.bottom-a.bottom))+'px';
+     }
+   }
+ }
+ return {draw,clearCaptions,normalize,keys,origin,position,slot};
+}

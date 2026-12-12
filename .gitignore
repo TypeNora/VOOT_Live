@@ -41,3 +41,15 @@
 !/test_playback.cjs
 !/test_split.cjs
 !/test_voice.cjs
+!/LiveTranslation.cs
+!/MoveSource.cs
+!/攻撃.csv
+!/web/card-names.js
+!/取扱説明書.html
+!/取扱説明書.md
+!/実行方法とIDEの開き方.md
+!/test_calls.cjs
+!/test_captions.cjs
+!/test_layout.cjs
+!/test_toolbar.cjs
+!/test_viewpoint.cjs

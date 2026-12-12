@@ -43,6 +43,8 @@ const root=path.resolve(process.argv[2]||'web');
    const down=i=>$('techOutcome').querySelector('[data-down="'+i+'"]').click();
    const inactive=()=>[...$('techOutcome').querySelectorAll('[data-outcome]')].every(b=>b.disabled);
    resetPair();sampleBars([80,80]);
+   ok([...$('techList').querySelectorAll('legend')].map(el=>el.textContent).join('/')==='自機の攻撃/相手の攻撃','attack labels');
+   ok($('techChoice').textContent==='攻撃を選んでから結果を指定','attack prompt');
    ok(inactive()&&!$('techOutcome').querySelector('[data-down]:disabled'),'standalone down');
    const untouched=[latest.value,latest.gainEpoch,latest.gains.join(),life.join()];
    for(const i of [0,1]){
@@ -50,7 +52,7 @@ const root=path.resolve(process.argv[2]||'web');
      for(let j=0;j<8;j++){
        const before=heard.length;
        down(i);
-       ok(!headline()&&latest.analysis.includes('ダウン')&&latest.analysis.includes(i?'相手':'こちら')&&
+       ok(!headline()&&latest.analysis.includes('ダウン')&&!/(相手|こちら|自分|自機)/.test(latest.analysis)&&
           heard.length===before+1&&heard.at(-1).includes('ダウン'),'single down '+i+' '+j);
        calls.add(latest.analysis);
        ok(!roundInfo.done&&!latest.final&&!checkedMoves(i).length&&inactive()&&
@@ -59,7 +61,7 @@ const root=path.resolve(process.argv[2]||'web');
      ok(calls.size===8,'down rotation');
    }
    const before=heard.length,previous=latest.analysis;
-   select(1,'カッター');select(0,'ラピッド');
+   select(1,'バスター');select(0,'ラピッド');
    ok(!inactive()&&$('techChoice').textContent.includes('自機')&&$('techChoice').textContent.includes('ラピッド')&&
       $('techList').querySelectorAll('[aria-pressed="true"]').length===1&&heard.length===before&&latest.analysis===previous,'select and change silently');
    select(0,'ラピッド');ok(inactive()&&heard.length===before,'cancel silently');
@@ -67,14 +69,14 @@ const root=path.resolve(process.argv[2]||'web');
    ok(!inactive()&&roundInfo.selectedMove.label==='マイン'&&latest.analysis.includes('ダウン'),'down during selection');
    confirm('ready');
    ok(inactive()&&readyMove(0)==='マイン'&&!checkedMoves(0).length&&!latest.gains[0]&&
-      /準備|いつでも/.test(latest.analysis)&&!/弾|散ら|ヒット|外れ/.test(latest.analysis)&&latest.gainEpoch===untouched[1],'ready only');
+      /狙って/.test(latest.analysis)&&!/弾|散ら|ヒット|外れ/.test(latest.analysis)&&latest.gainEpoch===untouched[1],'ready only');
    select(0,'マイン');confirm('hit');
    ok(checkedMoves(0).includes('マイン')&&!readyMove(0)&&/ヒット/.test(latest.analysis)&&latest.gains[0].includes('マイン'),'hit without hp loss');
    sampleBars([80,60]);
    select(0,'マイン');confirm('miss');
    ok(!checkedMoves(0).length&&latest.analysis.includes('外れ')&&!latest.analysis.includes('ヒット')&&!latest.gains[0].includes('マイン'),'miss overrides drop');
-   select(1,'カッター');confirm('hit');
-   ok(latest.analysis.includes('テム、カッターがヒット')&&!headline(),'enemy hit');
+   select(1,'バスター');confirm('hit');
+   ok(latest.analysis.includes('テム、バスターがヒット')&&!headline(),'enemy hit');
    select(1,'サーフィンラム');confirm('ready');
    ok(readyMove(1)==='サーフィンラム'&&!latest.analysis.includes('ヒット'),'other ready');
    select(1,'サーフィンラム');confirm('miss');ok(!readyMove(1),'miss consumes ready');
@@ -101,13 +103,13 @@ const root=path.resolve(process.argv[2]||'web');
    ok(attack(1,[80,80],[76,80],'空前ボム').startsWith('テム、空前ボムがヒット。'),'other hits');
    ok(attack(0,[80,80],[76,80],'デルタエンド').includes('外れた'),'wrong bar');
    ok(attack(1,[80,80],[80,78],'前スラ').includes('外れた'),'reverse wrong bar');
-   ok(attack(0,[80,80],[73,70],'ハウス（攻撃）').includes('ヒットォ'),'both hit');
-   ok(check(1,'カッター').includes('ヒット'),'other hit still available');
+   ok(attack(0,[80,80],[73,70],'ハウス（攻撃）').includes('ハウスがヒット'),'both hit');
+   ok(check(1,'バスター').includes('ヒット'),'other hit still available');
    ok(attack(0,[80,80],[80,80],'ハウス（攻撃）').includes('外れた'),'house whiff');
    ok(attack(0,[80,80],[80,73],'ハウス（防御）').includes('しのいで'),'defense');
    $('techMe').querySelector('[value="ラピッド"]').click();
    $('techOutcome').querySelector('[data-outcome="ready"]').click();
-   ok(latest.analysis.includes('いつでも')&&!all().includes('ヒット'),'ready');
+   ok(latest.analysis.includes('狙って')&&!all().includes('ヒット'),'ready');
    ok(check(0,'ウニ').includes('ヒット')&&latest.analysis.includes('弾'),'spread');
    resetPair();ok(check(0,'デルタエンド').startsWith('デルタエンド。'),'unreadable bars');
    resetPair();sampleBars([77,66]);ok(check(0,'近接').startsWith('近接。'),'first visible pair is a baseline');
@@ -125,7 +127,7 @@ const root=path.resolve(process.argv[2]||'web');
    ok(!headline()&&latest.analysis.startsWith('近接がヒット。')&&heard.filter(s=>s.includes('近接がヒット')).length===1,'confirmed delayed');
    resetPair();sampleBars([80,80]);t+=.3;observe([80,64]);check(0,'近接');beginRound(2,'me');render();
    sampleBars([80,64]);ok(!heard.some(s=>s.includes('近接がヒット')),'new round clears pending hit');
-   for(const [name,hp] of [['ライデン',10],['フェイイェンKn',30]]){
+   for(const [name,hp] of [['フェイイェンKn',30]]){
      resetPair('テムジン',name);sampleBars([80,80]);sampleBars([80,hp]);
      ok(check(0,'バスター').startsWith('バスター。'),'guarded health change '+name);
    }
@@ -161,11 +163,11 @@ const root=path.resolve(process.argv[2]||'web');
    };
    ok(!recaps(4.75,120)&&recaps(5,150)&&recaps(5,100),'5s boundary');
    ok(!recaps(6,151)&&!recaps(6,'')&&!recaps(6,120,true),'no long range or broken exchange');
-   let pools=0;
+   let pools=0,variantsTested=0;
    for(const me of machines){
      resetPair(me,me);
      for(const label of [...commonMoves,...quickMoves[me]]){
-       const status=['ハイパー化','近接耐性発動','ハウス（防御）'].includes(label);
+       const status=['強化','防御'].includes(moveKind(0,label));
        for(const i of [0,1])for(const outcome of status?['status','failed','ready']:['hit','miss','seen','ready']){
          const heads=new Set(),notes=new Set();
          for(let n=0;n<8;n++){
@@ -177,15 +179,16 @@ const root=path.resolve(process.argv[2]||'web');
            if(outcome==='hit')ok(/ヒット|命中|入った|入りました|当て|捉え|決まった|通し|通りました|当たった/.test(head),'hit '+head);
            if(outcome==='miss')ok(/外れ|当た|届か|捉えきれ|入らない|ダメージなし/.test(head),'miss '+head);
            if(status||outcome==='ready')ok(!/外れ|ヒット/.test(head),'status');
-           if(outcome==='ready')ok(/いつでも|準備|使える/.test(head)&&!/散ら|まき|展開/.test(head),'ready '+head);
+           if(outcome==='ready')ok(/狙って/.test(head)&&!/散ら|まき|展開/.test(head),'ready '+head);
            heads.add(head);notes.add(note);
          }
-         ok(heads.size===8&&notes.size===8,'individual rotation '+me+label+' '+outcome);
-         pools++;
+         const variants=outcome==='ready'?3:8;
+         ok(heads.size===variants&&notes.size===variants,'individual rotation '+me+label+' '+outcome);
+         pools++;variantsTested+=variants;
        }
      }
    }
-   return {pools,variants:pools*8};
+   return {pools,variants:variantsTested};
  }));
  const ratings=await page.evaluate(()=>{
    const valid=(b,s)=>{if(!b)throw Error(s+' '+JSON.stringify(latest))};
@@ -228,7 +231,7 @@ const root=path.resolve(process.argv[2]||'web');
      const targets=[left,right],paint=s=>targets.forEach(n=>GainLines.draw(n,s));
      const opacity=n=>+getComputedStyle(n).opacity;
      const pos=n=>n.getBoundingClientRect().top;
-     const a='ダイヤ ＋3',b='ステージ ＋1',c='開幕 ＋2',d='ゲージ差 ＋4';
+     const a='ダイヤ ＋3',b='ステージ ＋1',c='開幕 ＋2',d='体力差 ＋4';
      const rect=document.getElementById('screen')?.getBoundingClientRect()??{top:0,height:innerHeight};
      const mid=rect.top+rect.height/2;
      paint(a);

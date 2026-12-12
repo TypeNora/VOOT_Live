@@ -9,12 +9,30 @@ const root=path.resolve(process.argv[2]||'web');
  page.setDefaultTimeout(5000);
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('https://**',r=>r.abort());
- await page.goto(pathToFileURL(path.join(root,'index.html')).href);
+ await page.addInitScript(()=>localStorage.setItem('show-voice','false'));
+  await page.goto(pathToFileURL(path.join(root,'index.html')).href);
  const rect=await page.evaluate(()=>{
    vid='testing_two';t=21;playing=true;$('me').value='テムジン';$('foe').value='バルシリーズ';
    $('autoStage').checked=false;render();$('screenTab').click();
    return Playback.sampleRect();
  });
+ const cancelByTab=async (side,target)=>{
+   const before=await page.evaluate(()=>Playback.sampleViews().map(v=>v.c));
+   await page.click('#screenTab');
+   await page.click('#selectRegion'+(side?'2':''));
+   assert(await page.evaluate(()=>Playback.editing));
+   if(target==='detailTab'){
+     await page.mouse.click(rect.x+90,rect.y+70); // too small to commit
+     await page.focus('#screenTab');await page.keyboard.press('ArrowLeft');
+   }else await page.click('#matchTab');
+   assert(await page.evaluate(id=>!Playback.editing&&document.getElementById(id).ariaSelected==='true'&&playing,target),'leaving the tab must resume analysis');
+   assert.deepEqual(await page.evaluate(()=>Playback.sampleViews().map(v=>v.c)),before);
+   assert(await page.isHidden('#playbackNote'));
+   assert.equal(await page.locator('[data-edge],#edgeControls').count(),0);
+   await page.click('#screenTab');
+   assert.equal(await page.textContent('#selectRegion'+(side?'2':'')),(side+1)+'Pを囲む');
+ };
+ await cancelByTab(0,'matchTab');
  if(process.argv[3]){
    await page.evaluate(async src=>{
      const img=new Image();img.src=src;await img.decode();
@@ -33,6 +51,8 @@ const root=path.resolve(process.argv[2]||'web');
  };
  await draw(0,'classic',6/1346,165/752,652/1346,490/752);
  await draw(1,'classic',689/1346,167/752,652/1346,490/752);
+ await cancelByTab(1,'matchTab');
+ await cancelByTab(0,'detailTab');
  console.log(await page.evaluate(()=>{
    const check=(v,reason)=>{if(!v)throw Error(reason)};
    const views=Playback.sampleViews();
