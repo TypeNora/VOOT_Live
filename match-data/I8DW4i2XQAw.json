@@ -1,0 +1,19 @@
+[
+  {"from":22,"to":26,"round":1},
+  {"from":26,"to":27.8,"me":{"name":"バルシリーズ","used":"ビット"}},
+  {"from":31,"to":33.5,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":36,"to":37.5,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":51,"to":53,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":66,"to":68.5,"me":{"name":"バルシリーズ","inMelee":true}},
+  {"from":76,"to":77.5,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":81,"to":82,"foe":{"name":"テムジン","used":"カッター","estimated":true}},
+  {"from":90,"to":93,"winner":"foe"},
+  {"from":93,"to":96,"round":2,"firstWinner":"foe"},
+  {"from":96,"to":98,"me":{"name":"バルシリーズ","used":"両腕ビット"}},
+  {"from":101,"to":103,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":106,"to":107.5,"foe":{"name":"テムジン","used":"カッター"}},
+  {"from":116,"to":119,"me":{"name":"バルシリーズ","used":"デルタエンド"}},
+  {"from":126,"to":127.5,"foe":{"name":"テムジン","used":"カッター"}},
+  {"from":151,"to":153,"me":{"name":"バルシリーズ","used":"リング"}},
+  {"from":161,"to":166,"winner":"foe","timeUp":true}
+]

@@ -1,0 +1,7 @@
+<!doctype html><html lang=ja><meta charset=utf-8><link rel=stylesheet href=style.css>
+<body class="obs"><span id="stageLabel" hidden></span>
+<section hidden id="panel"><div class="line meterNames"><strong id="left"></strong><b id="score"></b><strong id="right"></strong></div>
+<div class="track" role="meter" aria-label="評価ゲージ" aria-valuemin="-100" aria-valuemax="100"><i id="bar"></i><i class="zero"></i><i class="needle"></i></div><small class="provisional">評価値は仮実装です。</small></section>
+<div id="gainMe" class="gains" aria-label="自機の加点"></div><div id="gainFoe" class="gains" aria-label="相手の加点"></div><div class="captionBounds"><div id="cast" hidden aria-live="polite" aria-atomic="true"><h2 id="headline"></h2><div id="detail"></div><div id="analysis"></div></div></div>
+<script src="battle.js"></script>
+<script src="obs.js"></script></body></html>

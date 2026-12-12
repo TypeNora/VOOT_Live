@@ -1,0 +1,153 @@
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Web.WebView2.Core;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+class Live : Form {
+ readonly VoicePeak voicePeak=new();
+ readonly WebView2 view=new(){Dock=DockStyle.Fill};
+ readonly System.Windows.Forms.Timer timer=new(){Interval=280};
+ readonly TcpListener server=new(IPAddress.Loopback,18746);
+ volatile string state="{}";
+ const string Origin="http://127.0.0.1:18746";
+ readonly string root=Path.Combine(AppContext.BaseDirectory,"web");
+ [STAThread] static void Main(string[] args){
+ ApplicationConfiguration.Initialize();
+ Application.Run(new Live(args.Contains("--test"),args.FirstOrDefault(s=>!s.StartsWith("--"))));
+ }
+ readonly bool test;
+ readonly string? initialUrl;
+ Live(bool testing,string? url){
+ initialUrl=url;
+ test=testing;Text="VOOT LIVE   /   オラタン実況";Width=1340;Height=900;MinimumSize=new Size(940,670);Controls.Add(view);
+ Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();voicePeak.Cancel();server.Stop();};
+ }
+ async Task Serve(TcpClient client){
+ using(client)try{
+ using var stream=client.GetStream();
+ using var timeout=new CancellationTokenSource(3000);
+ var ct=timeout.Token;
+ // Bound both the total header size and the time allocated to each client.
+ var headers=new byte[16384];
+ int count=0;
+ while(true){
+   if(count==headers.Length)return;
+   int read=await stream.ReadAsync(headers.AsMemory(count),ct);
+   if(read==0)return;
+   count+=read;
+   if(headers.AsSpan(0,count).IndexOf("\r\n\r\n"u8)>=0)break;
+ }
+ using var reader=new StringReader(Encoding.ASCII.GetString(headers,0,count));
+ var request=reader.ReadLine();
+ if(request==null||!request.StartsWith("GET /",StringComparison.Ordinal))return;
+ string? line;bool local=false;
+ while(!string.IsNullOrEmpty(line=reader.ReadLine())){
+   int k=line.IndexOf(':');if(k<=0)return;
+   string name=line[..k].Trim().ToLowerInvariant(),value=line[(k+1)..].Trim();
+   if(name=="host"){
+     if(local||value!="127.0.0.1:18746")return;
+     local=true;
+   }
+   if(name=="origin"&&value!=Origin)return;
+   if(name=="sec-fetch-site"&&value is not ("same-origin" or "none"))return;
+ }
+ if(!local)return;
+ var file=request.Split(' ')[1].Split('?')[0].TrimStart('/');
+ if(file=="")file="index.html";
+ file=file.Replace("%23","#");
+ var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
+ var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
+ if(!map&&!facts&&file is not ("index.html" or "app.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
+ var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
+ string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
+ await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: microphone=(), camera=(), display-capture=(self)\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:50021; media-src 'self' blob:; img-src 'self' data: blob:\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"),ct);
+ await stream.WriteAsync(bytes,ct);
+ }catch(Exception){}
+ }
+ async Task Listen(){
+ try{while(true)_=Serve(await server.AcceptTcpClientAsync());}catch(SocketException){}catch(ObjectDisposedException){}
+ }
+ static bool IsApp(string address)=>Uri.TryCreate(address,UriKind.Absolute,out var uri)
+   &&uri.GetLeftPart(UriPartial.Authority)==Origin&&uri.AbsolutePath is "/" or "/index.html";
+ bool active,busy;
+ int failedCaptures;
+ async void Start(object? sender,EventArgs e){
+ try{
+ server.Start();_=Listen();
+ var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TypeNora","VootLive"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"));
+ await view.EnsureCoreWebView2Async(env);
+ var core=view.CoreWebView2; if(test)core.IsMuted=true;
+ core.Settings.AreHostObjectsAllowed=false;
+ core.NavigationStarting+=(_,a)=>{a.Cancel=!IsApp(a.Uri);};
+ core.NewWindowRequested+=(_,a)=>a.Handled=true;
+ core.WebMessageReceived+=async (_,a)=>{
+ try{
+ if(!IsApp(a.Source))return;
+ string data=a.WebMessageAsJson;
+ if(data.Length>16384)return;
+ using var doc=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=12});
+ if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+ if(doc.RootElement.TryGetProperty("peak",out var command)){
+ var reply=await voicePeak.HandleAsync(command.Clone());
+ if(reply!=null&&!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(reply);
+ return;
+ }
+ if(doc.RootElement.TryGetProperty("openStageTable",out var open) && open.ValueKind==JsonValueKind.True){
+ try{
+ StageTemplate.Create(StageMatrix.FileName);
+ System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(StageMatrix.FileName){UseShellExecute=true});
+ }catch(Exception){MessageBox.Show(this,"ステージ相性表を開けませんでした。ファイルの場所と、Excelを開けるアプリを確認してください。\n"+StageMatrix.FileName);}
+ return;
+ }
+ if(doc.RootElement.TryGetProperty("listing", out var listing)){
+ if(listing.ValueKind!=JsonValueKind.String||!doc.RootElement.TryGetProperty("requestId",out var req)||
+    req.ValueKind!=JsonValueKind.Number||!req.TryGetInt32(out int requestId))return;
+ var reply=await Catalog.Get(listing.GetString()??"",requestId);
+ if(!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(reply);
+ return;
+ }
+ if(doc.RootElement.TryGetProperty("capture",out var enabled)){
+   if(enabled.ValueKind is JsonValueKind.True or JsonValueKind.False)active=enabled.GetBoolean();
+   return;
+ }
+ // OBS receives only the display fields. Never pass the source URL or private settings.
+ var obj=doc.RootElement;
+ if(!obj.TryGetProperty("on",out var on)||on.ValueKind is not (JsonValueKind.True or JsonValueKind.False)||
+    !obj.TryGetProperty("value",out var score)||score.ValueKind!=JsonValueKind.Number)return;
+ var display=new Dictionary<string,JsonElement>();
+ foreach(var prop in obj.EnumerateObject()){
+   if(prop.Name is "stageLabel" or "left" or "right" or "headline" or "detail" or "analysis" or "score"
+      or "gainEpoch" or "gains" or "value" or "on" or "final" or "caption" or "position" || (test&&prop.Name=="debug"))
+      display[prop.Name]=prop.Value;
+ }
+ state=JsonSerializer.Serialize(display);
+ }catch(Exception ex)when(ex is JsonException or InvalidOperationException or System.Runtime.InteropServices.COMException){}
+ };
+ core.Navigate(Origin+(test?"/?test":"/")+(initialUrl==null?"":"#url="+Uri.EscapeDataString(initialUrl)));
+ timer.Tick+=Tick;timer.Start();
+ if(test){
+ StageTemplate.Create(StageMatrix.FileName);
+ for(int i=0;i<24;i++){await Task.Delay(1000);File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"test.log"),state+"\n");}
+ Close();
+ }
+ }catch(Exception ex){
+ if(test){File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"test.log"),ex.ToString()+"\n");Close();return;}
+ MessageBox.Show(ex is SocketException?"すでに起動中か、ポート18746が使用中です。":ex.Message);Close();}
+ }
+ async void Tick(object? sender,EventArgs e){
+ if(!active||busy||IsDisposed||view.IsDisposed)return;
+ busy=true;
+ try{
+ using var ms=new MemoryStream();
+ await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg,ms);
+ failedCaptures=0;
+ if(active&&!IsDisposed)view.CoreWebView2.PostWebMessageAsString(Convert.ToBase64String(ms.GetBuffer(),0,(int)ms.Length));
+ }catch(Exception error){
+ // During a visibility or size change a frame may be temporarily unavailable.
+ // Playback messages own 'active'. A lost frame must not disable the next one.
+ if(++failedCaptures==1)System.Diagnostics.Debug.WriteLine(error.Message);
+ }finally{busy=false;}
+ }
+}

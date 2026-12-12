@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PlatformTarget>x64</PlatformTarget>
+<NuGetAudit>true</NuGetAudit><NuGetAuditMode>all</NuGetAuditMode>
+</PropertyGroup>
+<ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3065.39"/><Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+<ItemGroup>
+  <Content Include="使い方.txt" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="大会実況の出典.md" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="match-data/*.json" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="../../02_assets/VOOT/game-art/stages/VOOT_俯瞰マップデータ/*.jpg"
+           Link="web/maps/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+</ItemGroup>
+<!-- WebView2 adds both UI controls. Its WPF control pulls a conflicting WindowsBase into WinForms builds. -->
+<Target Name="ExcludeUnusedWebView2Wpf" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UseWPF)' != 'true'">
+  <ItemGroup>
+    <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+  </ItemGroup>
+</Target>
+</Project>

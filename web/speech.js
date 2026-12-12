@@ -1,0 +1,240 @@
+'use strict';
+// Settings never leave this WebView. Only synthesized audio is played here.
+const SpeechOutput=(()=>{
+ const el=id=>document.getElementById(id);
+ const engine=el('voiceEngine'),speaker=el('speaker'),status=el('voiceStatus'),voice=el('voice');
+ const host=window.chrome?.webview;
+ const analyst=el('analyst');
+ const roles=[speaker,analyst],roleNames=['実況','解説'];
+ const language=el('language');
+ language.value=localStorage.getItem('cast-language')==='en'?'en':'ja';
+ let english=language.value==='en';
+ const locale=()=>english?'英語':'日本語';
+ const key=(i,source=engine.value)=>roles[i].id+'-'+source+(english?'-en':'');
+ const localVoices=()=>Array.from(window.speechSynthesis?.getVoices()||[]).filter(v=>v.localService&&(english ? /^en(?:-|$)/i : /^ja(?:-|$)/i).test(v.lang));
+ const voiceId=v=>v.voiceURI||v.name||'';
+ const person=v=>v.name||voiceId(v);
+ const notify=(s,error=false)=>{
+   status.textContent=s;status.classList.toggle('invalid',error);
+   voice.title=s;
+ };
+ let pending=null,serial=0,listing=null,active=null,player=null,modelReady=false;
+ let waitingForVoices,voices=[],preferred=[];
+ let revision=0,request=0,lastError='';
+ function applyEngine(){
+   engine.disabled=english;
+   engine.value=!english&&['windows','voicevox','voicepeak'].includes(localStorage.speechEngine)?localStorage.speechEngine:'windows';
+ }
+ applyEngine();
+ const software=()=>engine.selectedOptions[0].textContent;
+ // Different styles of one VOICEVOX speaker still count as the same person.
+ function choices(i,list,saved){
+   const select=roles[i];
+   select.replaceChildren(...list.map(([id,name])=>new Option(name,id)));
+   if(list.some(([id])=>id===saved))select.value=saved;
+   if(!list.length)select.add(new Option(i&&voices.length?(engine.value==='windows'?'字幕のみ':'Windows 音声'):'話者なし',''));
+   select.disabled=!list.length;
+ }
+ function chooseAnalyst(saved){
+   const primary=voices.find(row=>row[0]===speaker.value);
+   choices(1,voices.filter(row=>row[2]!==primary?.[2]),saved);
+ }
+ function options(list){
+   voices=list.map(([id,name,owner])=>[id,name,owner||name]);
+   choices(0,voices,localStorage.getItem(key(0)));
+   chooseAnalyst(localStorage.getItem(key(1)));
+ }
+ function readyMessage(){
+   if(analyst.disabled){
+     notify(engine.value==='windows'?locale()+'音声が1人分のため、解説は字幕で表示します。':'解説には別の話者のWindows音声を使います。',true);
+   }else notify('実況と解説を別の声で読み上げます。');
+ }
+ function windowsList(){
+   if(engine.value!=='windows')return;
+   const voices=localVoices();
+   options(voices.map(v=>[voiceId(v),v.name||locale()+'音声',person(v)]));
+   clearTimeout(waitingForVoices);
+   if(voices.length)readyMessage();else notify(locale()+'音声を確認しています。');
+   if(!voices.length)waitingForVoices=setTimeout(()=>{
+     if(engine.value==='windows'&&!localVoices().length)notify('Windowsの'+locale()+'音声が見つかりません。字幕で続けます。',true);
+   },1800);
+ }
+ // A request id and a cancellation signal prevent delayed speech from resuming
+ // after a camera change, an impact, a pause or a change of voice.
+ function stop(){
+   serial++;
+   if(active){active.abort();active=null}
+   if(player){player.pause();player.removeAttribute('src');player=null}
+   window.speechSynthesis?.cancel();
+ }
+ function peak(payload,signal){
+   return new Promise((resolve,reject)=>{
+     if(!host||signal.aborted){reject(new Error('VOICEPEAKに接続できません。'));return}
+     const id=++request;
+     const cancel=()=>{
+       if(pending?.id!==id)return;
+       host.postMessage({peak:{action:'stop'}});
+       pending=null;reject(new Error('読み上げを中止しました。'));
+     };
+     const finish=result=>{
+       signal.removeEventListener('abort',cancel);pending=null;
+       if(result.error)reject(new Error(result.error));else resolve(result);
+     };
+     pending={id,finish};
+     signal.addEventListener('abort',cancel,{once:true});
+     host.postMessage({peak:{id,...payload}});
+   });
+ }
+ function reply(data){if(pending&&data.peakId===pending.id)pending.finish(data)}
+ async function vox(path,signal,init={}){
+   const r=await fetch('http://127.0.0.1:50021/'+path,{...init,signal,redirect:'error',cache:'no-store',credentials:'omit'});
+   if(!r.ok)throw Error('VOICEVOXが応答しません。');
+   return r;
+ }
+ async function refresh(){
+   listing?.abort();
+   const task=new AbortController(),token=++revision;
+   listing=task;modelReady=false;lastError='';
+   if(engine.value==='windows'){windowsList();return}
+   options([]);speaker.options[0].text='確認中…';
+   notify(software()+'の話者を確認しています。');
+   const timer=setTimeout(()=>task.abort(),engine.value==='voicevox'?3000:8200);
+   try{
+     const list=engine.value==='voicevox'?
+       (await (await vox('speakers',task.signal)).json()).flatMap(v=>v.styles
+         .filter(s=>Number.isInteger(s.id)&&(!s.type||s.type==='talk'))
+         .map(s=>[String(s.id),v.name+'（'+s.name+'）',v.speaker_uuid||v.name])):
+       (await peak({action:'list'},task.signal)).speakers.map(v=>[v,v]);
+     if(token!==revision)return;
+     if(!list.length)throw Error('読み上げ用の話者がいません。');
+     options(list);modelReady=true;
+     readyMessage();
+   }catch(e){
+     if(token!==revision)return;
+     options([]);
+     lastError=engine.value==='voicevox'?'VOICEVOXを起動し、話者を再取得してください。':
+       task.signal.aborted?'VOICEPEAKが応答しません。':e.message;
+     notify(lastError+' Windows音声で続けます。',true);
+   }finally{clearTimeout(timer)}
+ }
+ function windows(text,i,token,next,until=Date.now()+1600){
+   if(serial!==token)return;
+   const available=localVoices();
+   if(!available.length&&Date.now()<until){
+     setTimeout(()=>windows(text,i,token,next,until),150);return;
+   }
+   const pick=(role,list)=>{
+     const id=preferred[role]||(engine.value==='windows'?roles[role].value:localStorage.getItem(key(role,'windows')));
+     return list.find(v=>voiceId(v)===id)||list[0];
+   };
+   const first=pick(0,available);
+   const pair=[first,pick(1,available.filter(v=>person(v)!==person(first)))];
+   // Never retry with the other role's voice, including external-engine failures.
+   const choices=available.filter(v=>!pair[1-i]||person(v)!==person(pair[1-i]));
+   choices.sort((a,b)=>Number(b===pair[i])-Number(a===pair[i]));
+   function attempt(){
+     if(serial!==token)return;
+     const v=choices.shift();
+     if(!v){
+       notify(roleNames[i]+'に使える別の'+locale()+'音声がありません。字幕で続けます。',true);
+       next();return;
+     }
+     const u=new SpeechSynthesisUtterance(text);
+     u.voice=v;u.lang=v.lang;u.rate=english?1.12:1.5;
+     if(el('expressive').checked&&/[！!]/.test(text))u.pitch=1.09;
+     u.onstart=()=>{
+       if(serial!==token)return;
+       preferred[i]=voiceId(v);
+       if(engine.value==='windows'&&roles[i].value!==preferred[i]){
+         if(!voices.some(row=>row[0]===preferred[i]))windowsList();
+         roles[i].value=preferred[i];
+         if(!i)chooseAnalyst(analyst.value);
+         notify(roleNames[i]+'に '+(v.name||'別の'+locale()+'音声')+' を使います。');
+       }
+     };
+     u.onend=next;
+     u.onerror=e=>{if(e.error!=='canceled'&&e.error!=='interrupted')attempt()};
+     try{window.speechSynthesis.speak(u)}catch{attempt()}
+   }
+   attempt();
+ }
+ async function synthesize(text,id,signal){
+   if(engine.value==='voicepeak'){
+     const result=await peak({action:'speak',speaker:id,text},signal);
+     return new Blob([Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0))],{type:'audio/wav'});
+   }
+   const query=await (await vox('audio_query?'+new URLSearchParams({text,speaker:id}),signal,{method:'POST'})).json();
+   signal.throwIfAborted();
+   query.speedScale=1.5;
+   if(el('expressive').checked&&/[！!]/.test(text)&&typeof query.intonationScale==='number')query.intonationScale=1.15;
+   return (await vox('synthesis?speaker='+encodeURIComponent(id),signal,{
+     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)
+   })).blob();
+ }
+ function say(headline,analysis='',preview=false){
+   stop();
+   const token=serial;
+   // The second speaker starts on actual playback completion. A new call,
+   // pause or switch invalidates both the active line and the waiting reply.
+   function deliver(i){
+     if(token!==serial||i>1)return;
+     const text=i?analysis:headline;
+     const next=()=>deliver(i+1);
+     if(!text)return next();
+     const local=()=>windows(text,i,token,next);
+     if(engine.value==='windows')return local();
+     const run=async()=>{
+       if(!modelReady&&listing&&!lastError)await ready;
+       if(token!==serial)return;
+       if(!modelReady||roles[i].disabled)return local();
+       const task=new AbortController();active=task;
+       const timer=setTimeout(()=>task.abort(),preview?8000:3400);
+       let url,finished=false;
+       const dispose=()=>{if(url){URL.revokeObjectURL(url);url=null}};
+       task.signal.addEventListener('abort',dispose,{once:true});
+       const complete=failed=>{
+         if(finished||token!==serial)return;
+         finished=true;dispose();player=null;active=null;
+         if(failed){
+           notify(software()+'で再生できません。'+roleNames[i]+'はWindows音声で続けます。',true);
+           local();
+         }else next();
+       };
+       try{
+         const blob=await synthesize(text,roles[i].value,task.signal);
+         if(token!==serial)return;
+         if(!blob.size||task.signal.aborted)throw Error('empty');
+         url=URL.createObjectURL(blob);
+         const audio=player=new Audio(url);
+         audio.onended=()=>complete(false);
+         audio.onerror=()=>complete(true);
+         await audio.play();
+       }catch{complete(true)}finally{clearTimeout(timer)}
+     };
+     void run();
+   }
+   deliver(0);
+ }
+ let ready;
+ function reset(){
+   stop();preferred=[];
+   if(el('info').textContent.startsWith('日本語音声を再生できません'))el('info').textContent='';
+ }
+ function change(){
+   reset();if(!english)localStorage.speechEngine=engine.value;ready=refresh();
+ }
+ function setLanguage(value){
+   reset();english=value==='en';localStorage.setItem('cast-language',english?'en':'ja');applyEngine();ready=refresh();
+ }
+ engine.onchange=el('reloadSpeakers').onclick=change;
+ for(const [i,select] of roles.entries())select.onchange=()=>{
+   reset();
+   if(!i)chooseAnalyst(analyst.value);
+   for(const [j,role] of roles.entries())if(!role.disabled)localStorage.setItem(key(j),role.value);
+   readyMessage();
+ };
+ el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。さあ、開幕の選択は？','解説です。最初の一手に注目です。',true);
+ window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
+ ready=refresh();
+ return {say,stop,reset,reply,setLanguage};
+})();

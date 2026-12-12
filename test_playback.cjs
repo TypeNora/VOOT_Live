@@ -1,0 +1,100 @@
+'use strict';
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const root=path.resolve(process.argv[2]||'web');
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try{
+ const page=await browser.newPage({viewport:{width:931,height:630}}),errors=[];
+ page.setDefaultTimeout(5000);
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('https://**',r=>r.abort());
+ await page.addInitScript(()=>{
+   window.fetch=async path=>({ok:true,json:async()=>path==='/stage-table'?{headers:shortNames,rows:Object.fromEntries(stages.map(s=>[s.name,{}]))}:[]});
+   window.heard=[];window.seeks=[];
+   Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+     getVoices:()=>['jp1','jp2','en1','en2'].map(name=>({name,lang:name.startsWith('jp')?'ja-JP':'en-US',localService:true})),
+     cancel(){},speak(u){heard.push([u.voice.name,u.text]);u.onend()}
+   }});
+   window.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+   window.chrome.webview={postMessage:o=>window.latest=o,addEventListener(){}};
+   window.surface='window';
+   Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{configurable:true,value:async opts=>{
+     if(surface==='denied')throw new DOMException('Denied','NotAllowedError');
+     window.inputOptions=opts;
+     const canvas=window.frame=document.createElement('canvas');
+     canvas.width=640;canvas.height=480;
+     const stream=canvas.captureStream(15);
+     const track=window.inputTrack=stream.getVideoTracks()[0];
+     track.getSettings=()=>({displaySurface:surface});
+     const ctx=canvas.getContext('2d');
+     ctx.fillStyle='#304050';ctx.fillRect(0,0,640,480);
+     setTimeout(()=>ctx.fillRect(0,0,640,480),70);
+     return stream;
+   }});
+ });
+ await page.goto(pathToFileURL(path.join(root,'index.html')).href);
+ const check=await page.evaluate(()=>{
+   const ok=(v,msg)=>{if(!v)throw Error(msg+' '+JSON.stringify(latest))};
+   $('autoStage').checked=$('autoTime').checked=$('guide').checked=false;
+   $('voice').checked=true;$('me').value='バルシリーズ';$('foe').value='テムジン';$('stage').value='AIRPORT';
+   playing=ready=true;vid='manual_test';t=20;camera={id:vid,told:'バル'};
+   player={getCurrentTime:()=>t,seekTo:s=>seeks.push(s),playVideo(){},destroy(){}};
+   beginRound(1,'unknown',20,[100,100],80,true);render();
+   const mark=(time,score,final=false)=>{t=time;Playback.track({score,end:{final}},true)};
+   mark(34.4,2);mark(34.7,9);mark(34.8,100,true);
+   ok($('toSwing').disabled,'small delta or forced score');
+   mark(35,12);$('toSwing').click();$('toRound').click();
+   ok(seeks.join()==='32,20','seek '+seeks);
+   $('language').value='en';$('language').onchange();heard.length=0;
+   $('testSpeech').click();
+   ok(heard.map(x=>x[0]).join()==='en1,en2'&&$('voiceEngine').disabled,'English voice pair');
+   const btn=[...$('techMe').children].find(b=>b.value==='デルタエンド');
+   const result=mode=>{btn.click();$('techOutcome').querySelector('[data-outcome="'+mode+'"]').click()};
+   for(const [key,re] of [['ready',/ready/i],['miss',/miss|wide|no connection/i],['hit',/hit|connect|target/i]]){
+     t+=1;result(key);
+     ok(!latest.headline&&latest.analysis.includes('Delta End')&&re.test(latest.analysis)&&heard.at(-1)[0]==='en2','move '+key);
+   }
+   for(const i of [0,1]){
+     t+=1;$('techOutcome').querySelector('[data-down="'+i+'"]').click();
+     ok(!latest.headline&&latest.analysis.includes(i?'opponent is down':'We’re down'),'down '+i);
+   }
+   ok(namedMoves.filter(x=>!['ハウス','🍈'].includes(x)).every(x=>EnglishCast.terms[x]),'missing English labels');
+   const translate=c=>EnglishCast.lines(c,{band:2},splitCommentary(c)).join(' ');
+   ok(/16 seconds/.test(translate(timeCall(16,{}))),'time');
+   ok(/holds on/.test(translate(edgeCall(1,'held',t,{band:2}))), 'stage edge');
+   finishRound('me','time',t);render();ok(/Bal takes round 1/.test(latest.headline),'winner');
+   $('language').value='ja';$('language').onchange();heard.length=0;$('testSpeech').click();
+   ok(heard.map(x=>x[0]).join()==='jp1,jp2'&&!$('voiceEngine').disabled,'restore JA');
+   ok(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');
+   return Playback.sampleRect();
+ });
+ await page.click('#screenTab');await page.click('#selectRegion');
+ const select=async b=>{
+   await page.mouse.move(b.x+b.w*.15,b.y+b.h*.12);await page.mouse.down();
+   await page.mouse.move(b.x+b.w*.85,b.y+b.h*.82,{steps:4});await page.mouse.up();
+   const area=await page.evaluate(()=>Playback.sampleRect());
+   assert(Math.abs(area.w/b.w-.7)<.015&&Math.abs(area.h/b.h-.7)<.015,'selected ratio');
+ };
+ await select(check);
+ await page.click('#selectRegion');await page.keyboard.press('Escape');
+ assert(await page.isHidden('#cropLayer'));await page.click('#fullRegion');
+ assert(Math.abs((await page.evaluate(()=>Playback.sampleRect())).w-check.w)<1);
+ await page.click('#programMode');assert(await page.isHidden('header'));assert(await page.isHidden('.rail'));
+ await page.mouse.click(300,230);assert(await page.isVisible('header'));
+ for(const surface of ['denied','monitor']){
+   await page.evaluate(v=>window.surface=v,surface);await page.click('#windowSource');
+   await page.waitForFunction(()=>!$('windowSource').disabled);
+   assert(await page.evaluate(()=>!Playback.local&&vid==='manual_test'&&(surface==='denied'||inputTrack.readyState==='ended')));
+ }
+ await page.evaluate(()=>window.surface='window');await page.click('#windowSource');
+ await page.waitForFunction(()=>Playback.local&&playing&&$('localPreview').videoHeight===480);
+ assert(await page.evaluate(()=>!inputOptions.audio&&$('toRound').disabled&&$('toSwing').disabled&&!$('localPreview').hidden));
+ const local=await page.evaluate(()=>Playback.sampleRect());assert(Math.abs(local.w/local.h-4/3)<.01);
+ await page.click('#selectRegion');await select(local);
+ await page.evaluate(()=>{inputTrack.dispatchEvent(new Event('ended'))});
+ assert(await page.evaluate(()=>!Playback.local&&inputTrack.readyState==='ended'&&$('localPreview').hidden&&!vid));
+ assert.deepEqual(errors,[]);
+ console.log('OK replay, OBS, rectangle, local stream, permissions, English, DOWN, voice pair');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

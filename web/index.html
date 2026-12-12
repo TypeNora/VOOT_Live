@@ -1,0 +1,116 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>VOOT LIVE</title><link rel=stylesheet href=style.css>
+<header><strong><em>◢</em> VOOT <b>LIVE</b></strong><form id="urlform"><input id="url" placeholder="YouTube の動画・ライブ・チャンネル・再生リストの URL" required><button class="main">開く</button></form><button id="windowSource" type="button" title="このPCの別ウィンドウの映像だけを表示">ウィンドウ選択</button><button id="channel" title="再生リスト「対戦参考」から選ぶ">対戦動画</button><button id="obs">OBS用URLをコピー</button></header>
+<main><article>
+<div id="screen"><div id="player"></div><video id="localPreview" muted playsinline disablepictureinpicture hidden></video>
+<div id="cropLayer" tabindex="0" hidden aria-label="対戦画面の左上から右下までドラッグ。Escで取り消し"><div id="cropBox" class="selectedRegion" data-side="0" data-label="1P" hidden></div><div id="cropBox2" class="selectedRegion" data-side="1" data-label="2P" hidden></div></div><div id="empty"><em>◢</em><h1>対戦を実況する</h1>YouTube の URL を貼り付けるか、ウィンドウを選択してください。<p>オラタン 5.66　／　16:9、4:3、左右分割に対応</p></div><div id="gainMe" class="gains" aria-label="自機の加点"></div><div id="gainFoe" class="gains" aria-label="相手の加点"></div><div class="captionBounds" id="captionBounds"><div id="cast" hidden tabindex="0" title="ドラッグで移動。矢印キーで微調整" aria-label="実況と解説の字幕" aria-live="polite" aria-atomic="true"><div id="captionSample" hidden>字幕をドラッグして移動</div><h2 id="headline"></h2><div id="detail"></div><div id="analysis"></div></div></div></div>
+<div id="playbackTools">
+<button id="toRound" title="今のラウンドの開幕へ戻る" disabled>↶ ラウンド開始</button>
+<button id="toSwing" title="直近の評価急変の3秒前へ戻る" disabled>↶ 急変の3秒前</button>
+<select id="language" aria-label="実況・解説の言語" title="実況と解説の言語"><option value="ja">日本語</option><option value="en">English</option></select>
+<button id="programMode" type="button" title="映像と字幕、評価ゲージを表示。画面クリックで戻る">OBS表示</button>
+</div>
+<div id="playbackNote" role="status" hidden></div>
+<div class="line" id="controls"><span id="status">待機中</span><span id="captionSetup" hidden><button id="resetCaption" title="字幕を下中央に戻す">初期位置に戻す</button></span><button id="moveCaption" aria-pressed="false" aria-controls="cast" title="字幕をドラッグして移動。矢印キーで微調整">字幕を移動</button><label><input type=checkbox id="commentary" checked> 実況</label><label><input type=checkbox id="insight" checked> 解説</label><label><input type=checkbox id="voice"> 読み上げ</label><label><input type=checkbox id="guide" checked> 収録解説を優先</label></div>
+<section id="panel"><div class="line meterNames"><strong id="left"></strong><b id="score"></b><strong id="right"></strong></div>
+<div class="track" role="meter" aria-label="評価ゲージ" aria-valuemin="-100" aria-valuemax="100"><i id="bar"></i><i class="zero"></i><i class="needle"></i></div><small class="provisional">評価値は仮実装です。</small><small id="reason" hidden></small></section>
+<small id="info" role="status"></small>
+</article><div class="rail"><aside>
+<div class="line tabHeader">
+<div role="tablist" aria-label="実況の設定"><button id="matchTab" role="tab" aria-selected="true" aria-controls="matchSettings">戦況設定</button><button id="detailTab" role="tab" aria-selected="false" aria-controls="detailSettings" tabindex="-1">詳細設定</button><button id="screenTab" role="tab" aria-selected="false" aria-controls="screenSettings" tabindex="-1">画面設定</button></div>
+<label><input type=checkbox id="meter" checked> 評価ゲージ</label></div>
+<div role="tabpanel" id="matchSettings" aria-labelledby="matchTab">
+<div class="viewSwitch"><label><span id="meLabel">1P 自機（上段・赤）</span><select id="me"></select></label><button type="button" id="swap" aria-label="1Pと2Pの視点を入れ替え" title="1Pと2Pの視点を入れ替え">1P ⇄ 2P</button><label><span id="foeLabel">2P 相手（下段・青）</span><select id="foe"></select></label></div>
+<div id="techPanel">
+<div id="techOutcome" role="group" aria-label="大技の結果とダウン">
+<div id="techChoice" role="status">大技を選んでから結果を指定</div>
+<button type="button" data-outcome="hit" disabled>HIT</button>
+<button type="button" data-outcome="miss" disabled>MISS</button>
+<button type="button" data-outcome="ready" disabled>READY</button>
+<button type="button" data-down="0" title="技を選ばずに自機のダウンを伝える" disabled>DOWN <span>自機</span></button>
+<button type="button" data-down="1" title="技を選ばずに相手のダウンを伝える" disabled>DOWN <span>相手</span></button>
+</div>
+<div class="grid" id="techList">
+<fieldset><legend>自機の大技</legend><div id="techMe"></div></fieldset>
+<fieldset><legend>相手の大技</legend><div id="techFoe"></div></fieldset>
+</div>
+</div>
+<section id="edgeControls"><h3>ステージ端</h3>
+<p>端にいる側を選びます。攻めを耐えたら「しのいだ」、端を抜けたら「脱出」です。</p>
+<div class="edgeRow" role="group" aria-label="自機がステージ端"><strong>自機</strong><button data-side="0" data-edge="pressed">追い詰められた</button><button data-side="0" data-edge="held">しのいだ</button><button data-side="0" data-edge="escape">脱出</button></div>
+<div class="edgeRow" role="group" aria-label="相手がステージ端"><strong>相手</strong><button data-side="1" data-edge="pressed">追い詰められた</button><button data-side="1" data-edge="held">しのいだ</button><button data-side="1" data-edge="escape">脱出</button></div>
+<small id="edgeStatus" role="status">対戦中に使えます。</small>
+</section>
+<div class="line stageTitle"><label for="stage">対戦ステージ</label><label><input type=checkbox id="autoStage" checked> 自動判別</label></div>
+<select id="stage"><option value="">未指定</option></select>
+<div class="stageRow"><span id="stageStatus" role="status"></span><button id="showMap" disabled>俯瞰図を見る</button></div>
+<div class="line"><select id="profiles"><option value="">保存した対戦を選択</option></select><button id="save">保存</button></div>
+<div class="grid roundSettings">
+<label>試合のラウンド数<select id="roundLimit"><option value="">自動（最大9）</option></select></label>
+<label>現在のラウンド<select id="roundNumber"><option value="">自動</option></select></label>
+</div>
+<label>制限時間<select id="timeMode"><option value="auto">自動判別</option><option value="timed">通常</option><option value="death">デスマッチ（時間無制限）</option></select></label>
+<div class="line"><label><input type=checkbox id="autoTime" checked> 残り時間を自動認識</label><small id="roundStatus"></small></div>
+<details id="pointControls"><summary>評価点を編集</summary>
+<p id="diagram"></p>
+<small>表Aを基準に、＋は自機、−は相手に加点します。ステージ補正の空欄は自動です。</small>
+<div class="grid"><label>機体補正（点）<input id="match" type=number step=any placeholder="0"></label><label>ステージ補正（点）<input id="map" type=number step=any placeholder="自動"></label></div>
+<div class="grid"><label>武装補正（点）<input id="weapon" type=number step=any placeholder="未設定" aria-describedby="weaponHelp"></label><label>ゲージ変動の倍率<input id="hp" type=number min=0 step=any value=1></label></div>
+<small id="weaponHelp">武装補正は全ステージ共通です。「保存」で両方向に登録し、視点を入れ替えると符号が反転します。</small>
+<div id="rules"></div><button id="add">＋ 条件を追加</button><p>「保存」でこの組み合わせとステージに登録。現在の状況は保存されません。</p>
+</details>
+</div>
+<div role="tabpanel" id="screenSettings" aria-labelledby="screenTab" hidden>
+<h3>対戦画面の範囲</h3>
+<p class="cropHelp">配信の枠を除き、体力バーから画面下端まで囲みます。左右分割のときは両方を選択してください。</p>
+<button type="button" id="splitViews" title="16:9の配信枠で、左右に並ぶ4:3の対戦画面をまとめて選択">左右2画面（4:3）</button>
+<div class="viewRegion" data-view="0">
+ <label for="cropAspect">1P</label>
+ <select id="cropAspect" aria-label="1Pの画面比率"><option value="auto">自動</option><option value="wide">16:9</option><option value="classic">4:3</option></select>
+ <button id="selectRegion" type="button">1Pを囲む</button>
+ <button id="clearRegion" type="button" disabled aria-label="1Pの範囲を解除">解除</button>
+ <small id="regionStatus">未選択</small>
+</div>
+<div class="viewRegion" data-view="1">
+ <label for="cropAspect2">2P</label>
+ <select id="cropAspect2" aria-label="2Pの画面比率"><option value="auto">自動</option><option value="wide">16:9</option><option value="classic">4:3</option></select>
+ <button id="selectRegion2" type="button">2Pを囲む</button>
+ <button id="clearRegion2" type="button" disabled aria-label="2Pの範囲を解除">解除</button>
+ <small id="regionStatus2">未選択</small>
+</div>
+<div class="line region"><button id="fullRegion" type="button" disabled>全体に戻す</button></div>
+<small id="regionInfo">映像全体を判定中</small>
+<small>Escで選択を取り消せます。映像を替えると範囲はリセットされます。</small>
+</div>
+<div role="tabpanel" id="detailSettings" aria-labelledby="detailTab" hidden>
+<section id="soundOptions" aria-label="音声設定">
+<div class="speechGrid"><label for="voiceEngine">読み上げソフト</label><select id="voiceEngine">
+<option value="windows">Windows 音声</option><option value="voicevox">VOICEVOX</option><option value="voicepeak">VOICEPEAK</option>
+</select>
+<label for="speaker">実況の声</label><select id="speaker"></select>
+<label for="analyst">解説の声</label><select id="analyst"></select></div>
+<div class="stageRow"><button id="reloadSpeakers">話者を再取得</button><button id="testSpeech">声を聞き比べる</button></div>
+<small role="status" id="voiceStatus"></small>
+<label class="line" title="次の発言から反映します"><input type="checkbox" id="expressive"> 感嘆表現（おおっ！ など）</label>
+</section>
+<section id="matrixRow" hidden>
+<button id="openMatrix">ステージ相性表を開く</button>
+<small id="matrixStatus" role="status">相性表を確認中…</small>
+<p>自機のシートで、ステージの行と相手の列に点数を入力します。保存すると自動で反映されます。</p>
+</section>
+</div>
+<!-- Value sources for saved scoring rules and the HUD. Only their option lists are cloned into the rules editor. -->
+<div hidden>
+<input id="sec" type="hidden"><input id="dist" type="hidden"><input id="mine" type="hidden"><input id="theirs" type="hidden"><input id="bullets" type="hidden">
+<select id="motion"></select><select id="myGauge"><option value="">不明</option><option>撃てる</option><option>撃てない</option></select>
+<select id="gauge"><option value="">不明</option><option>撃てる</option><option>撃てない</option></select><input type="checkbox" id="autoTech">
+</div></aside>
+<section id="journal"><div class="line"><h3>解説履歴 <span id="entries">0</span></h3><button id="clearHistory" disabled>履歴を消す</button></div>
+<p id="emptyHistory">実況と解説がここに残ります。時刻を押すとその場面に戻れます。</p>
+<ol id="history" aria-label="実況と解説の履歴"></ol></section></div></main>
+<dialog id="library" aria-labelledby="libraryTitle"><div class="line"><h3 id="libraryTitle">対戦動画を選択</h3><button id="closeLibrary">閉じる</button></div>
+<input id="searchVideos" type="search" placeholder="機体名や動画タイトルで絞り込み" aria-label="動画を検索">
+<small id="libraryStatus" role="status"></small><div id="videos"></div></dialog>
+<dialog id="mapDialog" aria-labelledby="mapTitle"><div class="line"><h3 id="mapTitle"></h3><button id="zoomMap">拡大</button><button id="closeMap">閉じる</button></div>
+<div id="mapView"><img id="mapImage" alt="ステージの俯瞰図と地形の説明"></div><small>俯瞰図制作　ずんだもん　／　目測のため実際の配置と異なる場合があります。</small></dialog>
+<button id="exitProgram" type="button" aria-label="操作画面に戻る" hidden></button>
+<script src=clock.js></script><script src=demo.js></script><script src=stages.js></script><script src=floor.js></script><script src=battle.js></script><script src=vision.js></script><script src=links.js></script><script src=playback.js></script><script src=english.js></script><script src=speech.js></script><script src=app.js></script></html>
