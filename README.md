@@ -4,6 +4,8 @@
 
 **評価値は仮実装です。** 画面上の体力、時間、距離などを読み取るため、配信の画質や演出によって誤差が出ます。
 
+[実行方法と IDE の開き方](実行方法とIDEの開き方.md)　・　[取扱説明書](取扱説明書.md)
+
 ## 初めて使うとき
 
 Windows x64、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)、[Microsoft Edge WebView2 ランタイム](https://developer.microsoft.com/microsoft-edge/webview2/) を用意します。ソースを展開し、`VootLive.csproj` のあるフォルダーで PowerShell を開きます。
