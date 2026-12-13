@@ -851,8 +851,12 @@ function pictureLayout(surface){
    if(!floating&&panel.parentNode!==home)home.insertBefore(panel,after);
    position(panel,floating&&(points[slot('panel',mode)]||origin('panel',mode)));
    const score=Number.isFinite(out.value)?out.value:0;
-   const pos=Number.isFinite(out.position)?clamp(out.position):clamp(50-score/2);
-   const share=out.final&&score!==0?(score>0?100:0):100-pos;
+   const pos=Number.isFinite(out.position)?out.position:50-score/2;
+   const target=out.final&&score!==0?(score>0?100:0):100-pos;
+   // The full scale spans 200 points. Keep five points of each colour visible,
+   // including at the result screen, without changing the score or OBS data.
+   const minShare=5/2;
+   const share=Math.max(minShare,Math.min(100-minShare,target));
    for(const [i,{node,name,value,fill}] of sides.entries()){
      const gain=gains[i];
      if(gain.hidden!==!on)gain.hidden=!on;

@@ -140,6 +140,7 @@ const root=path.resolve(process.argv[2]||'web');
  }
  payload={...payload,value:-100,final:true,position:100,score:payload.right+' 勝利'};
  await obs.waitForFunction(()=>document.querySelector('#sideFoe .sideScore').textContent==='勝利');
+ assert.deepEqual(await obs.locator('.sideFill').evaluateAll(nodes=>nodes.map(n=>n.style.height)),['2.5%','97.5%']);
  payload.caption.layout.mode='float';await obs.waitForSelector('#panel.floatMeter');
  assert.equal(await obs.locator('#leadPoints').innerText(),payload.score);
  assert(await obs.locator('#leadPoints').isVisible());
@@ -264,11 +265,16 @@ const root=path.resolve(process.argv[2]||'web');
  payload.on=false;await obs.waitForSelector('#panel',{state:'hidden'});
  assert.equal(await obs.locator('.meterNote:visible').count(),0);
  payload.caption.layout.mode='bottom';
- for(const [value,position,label] of [[-112,100,'−112点'],[-.5,50.25,'−0.5点'],[0,50,'0点'],[.5,49.75,'＋0.5点'],[112,0,'＋112点']]){
+ for(const [value,position,label,red] of [
+   [-112,100,'−112点',2.5],[-100,100,'−100点',2.5],[-95,97.5,'−95点',2.5],[-94,97,'−94点',3],
+   [-.5,50.25,'−0.5点',49.75],[0,50,'0点',50],[.5,49.75,'＋0.5点',50.25],
+   [94,3,'＋94点',97],[95,2.5,'＋95点',97.5],[100,0,'＋100点',97.5],[112,0,'＋112点',97.5]
+ ]){
    payload={...payload,on:true,value,position,score:'',gains:['','']};
    await obs.waitForFunction(label=>document.querySelector('#panel .track').getAttribute('aria-valuetext')===label,label);
    assert.equal(await obs.locator('#leadPoints').textContent(),label);
-   assert.equal(await obs.locator('.track').evaluate(el=>parseFloat(el.style.getPropertyValue('--red-share'))),100-position);
+   const width=await obs.locator('#bar').evaluate(el=>100*el.getBoundingClientRect().width/el.parentElement.getBoundingClientRect().width);
+   assert(Math.abs(width-red)<.01,'OBS red width at '+label+' was '+width);
  }
  await obs.close();
  await page.selectOption('#meterLayout','top');await page.click('#editLayout');
@@ -378,10 +384,17 @@ const root=path.resolve(process.argv[2]||'web');
      b.currentTime=370;bounds(30,15);
      b.finish();ok(getComputedStyle(band).opacity==='0','filled');
      sample(50,mode);sample(60,mode,{final:true});ok(!animation(),'cancel on result');
+     ok(rail.style.getPropertyValue('--red-share')==='97.5%','both colours at victory');
+     sample(0,mode,{value:-112});sample(100,mode,{value:112});
+     const flip=animation();flip.pause();flip.currentTime=100;bounds(2.5,95);
+     ok($('leadPoints').textContent==='＋112点','full score during reversal');
    }
    sample(50,'sides');sample(60,'sides');
    ok(animation()&&band.closest('#sideMe'),'left vertical');
    sample(35,'sides');ok(animation()&&band.closest('#sideFoe'),'right vertical');
+   sample(100,'sides',{value:112});
+   ok($('sideMe').querySelector('.sideFill').style.height==='97.5%'&&$('sideFoe').querySelector('.sideFill').style.height==='2.5%','vertical colour floor');
+   ok($('sideFoe').querySelector('.sideScore').textContent==='−112点','full vertical score');
    sample(45,'sides',{on:false});ok(!animation(),'disabled');
    sample(50);sample(54);sample(56,'top',{gainEpoch:802});ok(!animation(),'new round');
    sample(50);sample(65);sample(70,'top',{right:'別の機体'});ok(!animation(),'new machine');
