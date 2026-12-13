@@ -314,10 +314,10 @@ const Playback=(()=>{
    if(marks.id!==vid)resetMarks();
    const enabled=!!vid&&!source&&ready&&typeof player?.seekTo==='function';
    const latest=liveEnd(),jump=el('toLive');
-   jump.disabled=!enabled||!latest;
-   jump.title=!enabled||!latest?'YouTubeのライブ配信で使えます':'ライブの最新位置に戻ります';
+   setIfChanged(jump,'disabled',!enabled||!latest);
+   setIfChanged(jump,'title',!enabled||!latest?'YouTubeのライブ配信で使えます':'ライブの最新位置に戻ります');
    const status=el('status');
-   status.dataset.time=vid?stamp(t):'';
+   setIfChanged(status.dataset,'time',vid?stamp(t):'');
    const r=roundInfo;
    if(marks.round!==r){
      marks.round=r;marks.samples=[];marks.recent=[];
@@ -345,8 +345,8 @@ const Playback=(()=>{
    }
    for(const [id,target,hint] of [['toRound',marks.start,'ラウンド開始'],['toSwing',marks.swing==null?null:Math.max(0,marks.swing-3),'評価急変の3秒前']]){
      const button=el(id);
-     button.disabled=!enabled||target==null||t<=target+.1;
-     button.title=source?'ウィンドウ共有中は巻き戻せません':target==null?hint+'をまだ検出していません':hint+'　'+stamp(target)+'（ライブは巻き戻し可能な範囲のみ）';
+     setIfChanged(button,'disabled',!enabled||target==null||t<=target+.1);
+     setIfChanged(button,'title',source?'ウィンドウ共有中は巻き戻せません':target==null?hint+'をまだ検出していません':hint+'　'+stamp(target)+'（ライブは巻き戻し可能な範囲のみ）');
    }
  }
  el('toRound').onclick=()=>seek(marks.start);

@@ -190,40 +190,65 @@ const root=path.resolve(process.argv[2]||'web');
    $('guide').checked=false;$('autoTech').checked=false;
    setup();vid='test_video1';camera={id:vid,told:'バル'};
    step([100,100],80);$('match').value=2;$('map').value=-3;render();
-   ok(latest.gains[0].includes('機体補正 ＋2')&&latest.gains[1].includes('ステージ ＋3')&&$('reason').hidden,'side gains');
+   ok(latest.gains[0].includes('＋2：機体補正')&&latest.gains[1].includes('＋3：ステージ相性')&&$('reason').hidden,'side gains');
    step([100,100],79);ok(!latest.gains[1].includes('開幕'),'opening cleared');
    for(let j=0;j<5;j++){t+=.2;segments=[{from:t,to:t+1,me:{behind:j%2===0,invincible:true,near:true,deltaTrapped:true,inRange:true},foe:{stunned:true}}];render()}
    ok(latest.gains[0].split('\n').length===5&&new Set(latest.gains[0].split('\n')).size===5,'5 max');
    t+=4.2;seen=autoAt=Date.now();render();
-   ok(latest.gains[0]==='機体補正 ＋2'&&latest.gains[1].includes('機体相性 ＋20')&&latest.gains[1].includes('ステージ ＋3'),'keep only current factors');
+   ok(latest.gains[0]==='−20：機体相性\n−3：ステージ相性\n＋2：機体補正'&&latest.gains[1]==='＋20：機体相性\n＋3：ステージ相性','keep only current factors');
    const fixedText=latest.gains.join('|');render();
-   ok(latest.gains.join('|')===fixedText&&latest.caption.gainPins.join()==='1,2','steady pins');
+   ok(latest.gains.join('|')===fixedText&&latest.caption.gainPins.join()==='3,2','steady pins');
    const mirrored=n=>gainText({items:[['体力差',n]],end:{}},true,false);
-   ok(mirrored(30).join('|')==='体力差 ＋30|体力差 −30','life gain in both views');
-   ok(mirrored(-30).join('|')==='体力差 −30|体力差 ＋30','life reversal in both views');
-   ok(mirrored(-2.25).join('|')==='体力差 −2.25|体力差 ＋2.25','decimal lead');
+
+   ok(!mirrored(30).join('')&&!mirrored(-2.25).join(''),'no permanent life row');
+   const flash=meterChanges();
+   const normal={epoch:1,on:true,left:'バル',right:'テム',lifePoints:20,score:24,seconds:32,timeBonus:4};
+   ok(!flash(normal,0).lifeDelta,'initial baseline');
+   const less=flash({...normal,lifePoints:8,score:12},100);
+   ok(less.lifeDelta===-12&&less.lifeUntil===1600,'smaller gap, delta and expiration');
+   ok(flash({...normal,lifePoints:null,held:true},200)===less,'ignore dropout');
+   ok(flash({...normal,lifePoints:8,score:12},300)===less,'no timer restart on redraw');
+   ok(flash({...normal,lifePoints:-8,score:-12},400).lifeDelta===-16,'equal gap after reversal');
+   ok(flash({...normal,lifePoints:-14,score:-18},500).lifeDelta===-6,'gap widens behind');
+   ok(flash({...normal,lifePoints:-10,score:-14},600).lifeDelta===4,'gap narrows behind');
+   ok(flash({...normal,lifePoints:0,score:0},700).lifeDelta===10,'gap closed');
+   const reset=flash({...normal,epoch:2,seconds:30},800);
+   ok(!reset.lifeDelta&&reset.late&&reset.timeBonus===4,'new round without stale changes');
+   const death=flash({...normal,epoch:2,seconds:null},900);
+   ok(!death.late&&!death.timeBonus,'untimed');
+   ok(!flash({...normal,finished:true},1000)&&!flash(normal,1100).lifeDelta,'finish clears flashes');
+   {
+     const pulses=meterChanges();
+     pulses(normal,0);
+     const both=pulses({...normal,lifePoints:8,seconds:20,timeBonus:6},100);
+     const tick=pulses({...normal,lifePoints:8,seconds:19,timeBonus:7},1100);
+     ok(meterNotice(both,100).reason==='体力補正'&&meterNotice(tick,1599).line==='−12：体力補正','life change in the white stack for 1500 ms');
+     ok(meterNotice(tick,1600).line==='＋7：時間補正'&&meterNotice(tick,3099).line&&
+       meterNotice(tick,3100).line===''&&meterNotice(tick,3100).reason==='時間補正','independent 1500 ms for the time row');
+     ok(!meterNotice(death,1000).reason&&!meterNotice(death,1000).line,'untimed display clears');
+   }
    const mine=['自機・マイン',1],pins=[];
    const many={items:[['体力差',-2.25],['機体相性',3],['ステージ',1],['近距離',4],['機体補正',5],['武装補正',2],mine],sustained:new Set([mine]),end:{}};
    const crowded=gainText(many,true,false,pins);
-   ok(pins[0]===3&&crowded[0].split('\n').length===5&&crowded[0].includes('マイン')&&crowded.every(s=>s.includes('体力差')),'retain pair and latest move');
+   ok(pins[0]===4&&crowded[0].split('\n').length===5&&crowded[0].includes('マイン')&&!crowded.join().includes('体力差'),'retain fixed rows and latest move');
    t+=4.2;
    const restored=gainText(many,true,false,pins);
    ok(pins[0]===5&&restored[0].includes('武装補正')&&!/体力差|マイン/.test(restored.join()),'transient lines expire and return slots');
    ok(gainText({items:[],end:{}},true,true).join()===restored.join(),'retain on dropout');
-   ok(gainText({items:[['中距離',-5]],end:{}},true,false).join('|')==='|中距離 ＋5','obsolete factors removed');
+   ok(gainText({items:[['中距離',-5]],end:{}},true,false).join('|')==='|＋5：中距離','obsolete factors removed');
    ok(!mirrored(0).join('').includes('体力差'),'no stale lead on a tie');
    setup('バルシリーズ','アファームドC');$('stage').value='FLOATING_CARRIER';
-   const evenLabel='機体相性 5対5（0点）';
+   const evenLabel='＋0：機体相性\n＋0：ステージ相性';
    step([100,100],80);
    ok(latest.value===0&&latest.gains.every(s=>s===evenLabel),'Bal vs Commander is even, not unknown');
    step([65,74],48);step([65,74],42,5.1);
-   ok(latest.gains.every(s=>s===evenLabel)&&latest.caption.gainPins.join()==='1,1','even label lasts past the life text');
+   ok(latest.gains.every(s=>s===evenLabel)&&latest.caption.gainPins.join()==='2,2','even label lasts past the life text');
    delete roundInfo.gains;
    ok(gainText(evaluate(-9,42),true,true).every(s=>s===evenLabel),'even label on held frame');
    $('foe').value='フェイイェンKn';render();
-   ok(latest.gains[1].startsWith('機体相性 ＋40')&&!latest.gains[0].includes('機体相性'),'unequal matchup replaces both tie labels');
+   ok(latest.gains[1].startsWith('＋40：機体相性')&&latest.gains[0].startsWith('−40：機体相性'),'opposite signed matchup labels');
    $('foe').value='';render();
-   ok(!latest.gains.join().includes('機体相性'),'unidentified opponent does not imply a tie');
+   ok(!latest.gains.join().includes('相性'),'unidentified opponent does not imply a tie');
    setup();step([100,100],79);
    delete roundInfo.gains;
    const list=i=>Array.from($(i?'techFoe':'techMe').querySelectorAll('.techButton'));
@@ -242,7 +267,9 @@ const root=path.resolve(process.argv[2]||'web');
    };
    $('detailTab').click();
    ok($('matchSettings').hidden&&!$('detailSettings').hidden&&
-      !$('detailSettings').querySelector('summary')&&!$('edgeControls')&&tabs.length===3,'details');
+      !$('detailSettings').querySelector('summary')&&!$('edgeControls')&&tabs.length===4,'details');
+   $('csvTab').click();
+   ok($('detailSettings').hidden&&!$('csvSettings').hidden&&$('csvSettings').contains($('commentaryOptions')),'CSV settings');
    $('matchTab').click();
    ok(!$('matchSettings').hidden&&$('detailSettings').hidden&&$('matchSettings').contains($('pointControls')),'main');
    const expected=[
@@ -378,12 +405,27 @@ const root=path.resolve(process.argv[2]||'web');
      t+=.2;identifyStage(null,null,'AIRPORT',['バルシリーズ','テムジン'],0);render();
    }
    const brief=h();
+   const firstBadge=latest.caption.bar?.intro;
+   ok(firstBadge?.length===3,'briefing badge');
+   const at=firstBadge[0].until-1500;
+   for(const [i,label] of ['機体相性','ステージ相性','開幕相性'].entries()){
+     const notice=meterNotice(latest.caption.bar,at+i*1500);
+     ok(notice.reason===label&&!notice.line&&notice.until===at+(i+1)*1500,'one opening label '+label);
+   }
+   ok(!meterNotice(latest.caption.bar,at+4500).reason,'finish introduction');
    ok(brief.includes('エアポート')&&brief.includes('バル視点')&&brief.includes('相手はテム')&&latest.analysis.includes('相性'),'briefing names');
    for(let i=0;i<8;i++){t+=.2;identifyStage(null,null,'AIRPORT');render()}
    ok(spokenLines.filter(line=>line.includes('エアポート')).length===1,'briefing once');
    identifyStage(null,[100,100],null);beginRound(1,'unknown');
    step([100,100],80,1.4);ok(lastCall.kind==='round'&&!/エアポート|対|相性/.test(h()+latest.analysis),'no duplicate intro');
+   ok(latest.caption.bar?.intro?.[0].until===firstBadge[0].until,'first round keeps briefing deadline');
+   ok(!openingForBar(evaluate(0,80),at+4500),'do not restart after expiry');
+   step([100,100],79,.2);ok(!latest.caption.bar?.intro,'initial labels stop with opening points');
+   beginRound(2,'unknown',t,null,null,true);roundInfo.awaitingStart=true;render();
+   ok(!latest.caption.bar?.intro,'no opening labels on second round');
    clearReading();$('autoStage').checked=false;setup();beginRound(1,'unknown');step([100,100],80,.3);
+   const shortIntro=latest.caption.bar?.intro;
+   ok(shortIntro?.length===3&&shortIntro[1].until-shortIntro[0].until===600,'short opening without briefing');
    ok(h().includes('エアポート')&&h().includes('バル 対 テム'),'fallback without briefing');
    ok(checked===278,'all machine / side options '+checked);
    return {tested,checked,recap,idle,brief,low};
@@ -418,19 +460,38 @@ const root=path.resolve(process.argv[2]||'web');
            ['脱衣','巨大化'].includes(label)?10:['ブラックホール','バックスラグラボム','セクシーマイン','ハイパー化'].includes(label)?3:
            ['デスモード','変形'].includes(label)?0:1;
          verify(lastCall.tech?.outcome==='launch'&&latest.analysis.includes(label.split('（')[0])&&!latest.headline&&!checkedMoves(i).length,'launch without hit '+label);
-         verify(latest.value===before+(i?-amount:amount)&&(amount?latest.gains[i].includes('＋'+amount):latest.gains[i]==='機体相性 5対5（0点）'),'launch score '+label);
+         verify(latest.value===before+(i?-amount:amount)&&latest.gains[i].includes('＋'+amount)&&
+           latest.gains[i].includes(label.slice(0,Math.min(3,label.length)))&&latest.caption.gainTickets?.[i]?.some(Boolean),'launch score and text '+label);
          verify(spokenLines.some(line=>line.includes(moveDef(i,label).reading||label)),'CSV reading '+label);
          const count=spokenLines.length;button.click();
          verify(spokenLines.length===count&&!roundInfo.selectedMove&&latest.value===before,'cancel '+label);
          button.click();$('techOutcome').querySelector('[data-outcome=hit]').click();
          verify(latest.value===before+(i?-amount:amount),'HIT does not double '+label);
          t+=4.05;seen=autoAt=Date.now();render();
-         verify(latest.value===before&&latest.gains[i]==='機体相性 5対5（0点）','expiry '+label);
+         verify(latest.value===before&&latest.gains[i]==='＋0：機体相性\n＋0：ステージ相性','expiry '+label);
          n++;
        }
      }
    }
    verify(n===64,'all sustained moves');
+   newMatch();t+=7;
+   $('me').value='バルシリーズ';$('foe').value='アファームドC';
+   life=[62,71];seen=autoAt=Date.now();autoSec=51;barTime=clockTime=t;
+   roundInfo.timerMoved=true;render();
+   const press=document.querySelector('#techMe [value="デルタエンド"]');
+   const baseline=latest.value;
+   press.click();
+   const first=latest.caption.gainTickets[0].at(-1);
+   verify(latest.gains[0].includes('＋5：デルタエンド')&&latest.value===baseline+5,'first launch');
+   t+=4.1;seen=autoAt=0;render();
+   verify(!roundInfo.selectedMove&&latest.value===baseline&&!latest.gains[0].includes('デルタエンド'),'expired choice clears without HIT');
+   press.click();
+   verify(latest.gains[0].includes('＋5：デルタエンド')&&latest.value===baseline+5&&latest.caption.gainTickets[0].at(-1)!==first,'repeat launch during HUD gap');
+   const second=latest.caption.gainTickets[0].at(-1);
+   $('techOutcome').querySelector('[data-outcome=hit]').click();
+   verify(latest.value===baseline+5&&latest.caption.gainTickets[0].at(-1)===second,'HIT retains points and animation');
+   press.click();verify(latest.value===baseline+5&&latest.caption.gainTickets[0].at(-1)!==second,'new press replays without stacking');
+   press.click();verify(latest.value===baseline&&!latest.gains[0].includes('デルタエンド'),'cancel removes temporary points');
    for(const [i,lifePair,seconds] of [[0,[45,46],7],[1,[75,10],3],[0,[72,68],20],[1,[64,64],42]]){
      newMatch();t+=7;
      $('me').value='ドルドレイ';$('foe').value='ライデン';
@@ -439,7 +500,7 @@ const root=path.resolve(process.argv[2]||'web');
      const before=latest.value,label=i?'脱衣':'巨大化';
      const hit=document.querySelector('#'+(i?'techFoe':'techMe')+' [value="'+label+'"]');
      hit.click();
-     verify(latest.value===Opening.round(before+(i?-10:10))&&latest.gains[i].includes(label+' ＋10'),'fixed move '+label);
+     verify(latest.value===Opening.round(before+(i?-10:10))&&latest.gains[i].includes('＋10：'+label),'fixed move '+label);
      hit.click();verify(latest.value===before,'remove fixed points');
    }
    return {launchButtons:n,rows:rows.length};

@@ -8,6 +8,8 @@ runtimes/win-x64/whisper.dll
 VootLive.exe
 web/app.js
 web/battle.js
+web/commentary-editor.js
+web/checks.js
 web/card-names.js
 web/clock.js
 web/demo.js

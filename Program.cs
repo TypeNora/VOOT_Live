@@ -59,7 +59,7 @@ class Live : Form {
  file=file.Replace("%23","#");
  var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
  var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
- if(!map&&!facts&&file is not ("index.html" or "app.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
  var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
  var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
  string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
@@ -88,9 +88,22 @@ class Live : Form {
  try{
  if(!IsApp(a.Source))return;
  string data=a.WebMessageAsJson;
- if(data.Length>16384)return;
+ if(data.Length>524288)return;
  using var doc=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=12});
  if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+ if(doc.RootElement.TryGetProperty("saveMatrix",out var matrix)){
+   core.PostWebMessageAsJson(StageMatrix.Save(matrix));return;
+ }
+ if(doc.RootElement.TryGetProperty("saveDurations",out var durations)){
+   core.PostWebMessageAsJson(MoveSource.SaveDurations(durations));return;
+ }
+ if(doc.RootElement.TryGetProperty("saveCommentary",out var commentary)){
+   core.PostWebMessageAsJson(MoveSource.SaveCommentary(commentary));return;
+ }
+ if(data.Length>16384)return;
+ if(doc.RootElement.TryGetProperty("editMatrix",out var edit) && edit.ValueKind==JsonValueKind.True){
+   core.PostWebMessageAsJson(StageMatrix.OpenEditor());return;
+ }
  if(doc.RootElement.TryGetProperty("translate",out var ts)){
    if(!doc.RootElement.TryGetProperty("session",out var session)||session.ValueKind!=JsonValueKind.Number||!session.TryGetInt32(out var key))return;
    if(ts.ValueKind==JsonValueKind.False)translation.Stop();
@@ -106,8 +119,22 @@ class Live : Form {
  if(doc.RootElement.TryGetProperty("readMoves",out var moves)&&moves.ValueKind==JsonValueKind.True){
    core.PostWebMessageAsJson(MoveSource.Read());return;
  }
+ if(doc.RootElement.TryGetProperty("readCommentary",out var readCommentary)&&readCommentary.ValueKind==JsonValueKind.True){
+   core.PostWebMessageAsJson(MoveSource.ReadCommentary());return;
+ }
+ if(doc.RootElement.TryGetProperty("openCommentary",out var openCommentary)&&openCommentary.ValueKind==JsonValueKind.True){
+   try{
+     var folder=new DirectoryInfo(MoveSource.CommentaryFolder);
+     if(!folder.Exists||(folder.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException();
+     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder.FullName){UseShellExecute=true});
+   }catch(Exception){core.PostWebMessageAsJson(JsonSerializer.Serialize(new {commentaryError="状況説明フォルダーを開けません。再読み込みしてください。"}));}
+   return;
+ }
  if(doc.RootElement.TryGetProperty("readScores",out var scores)&&scores.ValueKind==JsonValueKind.True){
    core.PostWebMessageAsJson(MoveSource.ReadScores());return;
+ }
+ if(doc.RootElement.TryGetProperty("saveDiagram",out var diagram)){
+   core.PostWebMessageAsJson(MoveSource.SaveDiagram(diagram));return;
  }
  if(doc.RootElement.TryGetProperty("peak",out var command)){
  var reply=await voicePeak.HandleAsync(command.Clone());

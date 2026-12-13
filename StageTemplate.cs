@@ -4,6 +4,7 @@ using System.Xml.Linq;
 // Generate an empty workbook for a new installation. Never package a user's workbook.
 internal static class StageTemplate
 {
+    internal static IReadOnlyList<string> StageNames => Stages;
     private static readonly string[] Pilots = ["ライデン","シュタ","グリ","テム","テンパチ","バル","エンジェ","スペ","ストライカー","バトラー","コマンダー","サイファー","フェイ","ドル","アジム"];
     private static readonly string[] Stages = ["WATER_FRONT","ABANDONED_QUARRY","AIRPORT","ASCENT_CORRIDOR","AUTOBAHN","BLANK_FRANK","FLOATING_CARRIER","PUBLIC_PORT(NO_FLOOR)","PUBLIC_PORT","SANCTUARY(EVENING)","SANCTUARY","SPACE_DOCK","STORAGE_DEPOT","UNDERSEA_PLANT","UNHOLY_CATHEDRAL","VERTEBRATE_SHAFT#05"];
     private static readonly XNamespace S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

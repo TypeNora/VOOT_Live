@@ -124,7 +124,7 @@ if(process.argv[2]&&require('node:fs').existsSync(process.argv[2]+'/maps/VERTEBR
 await p.setViewportSize({width:930,height:630});
 assert.equal(await p.evaluate(()=>document.body.scrollWidth>innerWidth),false);
 const obs=await b.newPage({viewport:{width:1920,height:1080}});
-let payload={left:'テムジン',right:'バルバロス',headline:'逆転！',analysis:'水中の攻防です。',reason:'ステージ +3',stageLabel:'UNDERSEA_PLANT（推定）',gains:['ステージ ＋3',''],value:3,score:'自機 ＋3点',on:true};
+let payload={left:'テムジン',right:'バルバロス',headline:'逆転！',analysis:'水中の攻防です。',reason:'ステージ +3',stageLabel:'UNDERSEA_PLANT（推定）',gains:['＋3：ステージ相性',''],value:3,score:'自機 ＋3点',on:true};
 const root=process.cwd()+'/'+(process.argv[2]||'web');
 await obs.route('http://127.0.0.1:18746/**',r=>{
   const path=new URL(r.request().url()).pathname;
@@ -136,7 +136,7 @@ await obs.goto('http://127.0.0.1:18746/obs.html');
 await obs.locator('#analysis').waitFor({state:'visible',timeout:2000});
 assert.equal(await obs.locator('#stageLabel').textContent(),payload.stageLabel);
 assert.equal(await obs.locator('#stageLabel').isVisible(),false);
-assert.equal(await obs.locator('#gainMe').innerText(),'ステージ ＋3');
+assert.equal(await obs.locator('#gainMe').innerText(),'＋3：ステージ相性');
 payload={...payload,headline:'',reason:'',analysis:''};
 await obs.locator('#analysis').waitFor({state:'hidden',timeout:2000});
 assert.equal(await obs.locator('#headline').isVisible(),false);

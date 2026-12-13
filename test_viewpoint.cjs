@@ -8,7 +8,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
  await page.addInitScript(()=>localStorage.setItem('show-voice','false'));
   await page.goto(pathToFileURL(path.resolve(process.argv[2]||'web','index.html')).href);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- const result=await page.evaluate(()=>{
+ const result=await page.evaluate(async()=>{
   const ok=(v,msg)=>{if(!v)throw Error(msg)};
   const green=[8,188,94],orange=[189,96,8];
   const frame=(nameSwap,rowSwap,dim=false)=>{
@@ -44,9 +44,11 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
   const scores=[];
   for(const p of [[96,100],[96,87],[76,87]]){
    life=p;seen=Date.now();barTime=t;render();scores.push($('score').textContent);
+   for(const animation of $('panel').getAnimations({subtree:true}))animation.finish();
+   await Promise.resolve();
    // Table A gives Temjin 20 points even when Bal leads on life.
    const points='−'+(20-p[0]+p[1])+'点';
-   ok($('score').textContent==='バルバドス '+points&&$('leadPoints').textContent===points,'fixed matchup '+p+' '+$('score').textContent);
+   ok($('score').textContent==='バルバドス '+points&&$('leadPoints').textContent===points&&$('bar').parentElement.getAttribute('aria-valuetext')===$('score').textContent,'fixed matchup '+p+' '+$('score').textContent);
   }
   const v=document.createElement('canvas');v.width=480;v.height=270;
   Object.defineProperties(v,{videoWidth:{value:480},videoHeight:{value:270}});
@@ -103,6 +105,11 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
   const caption={headline:'リードを守る番です。',analysis:''};
   speak(caption,{t:t+1,kind:'play'});
   ok(audio==='リードをまもるばんです。'&&caption.headline==='リードを守る番です。','pronunciation '+audio);
+  const spoken={headline:'差が縮まります。間に合うか！',analysis:'この物量がバルの強みです。'};
+  SpeechOutput.say=(a,b)=>audio=[a,b];
+  speak(spoken,{t:t+2,kind:'play'});
+  ok(audio[0]==='さがちぢまります。まにあうか！'&&audio[1]==='このぶつりょうがバルの強みです。','readings '+audio);
+  ok(spoken.headline==='差が縮まります。間に合うか！'&&spoken.analysis.includes('物量'),'keep kanji');
   SpeechOutput.say=say;
   return scores;
  });

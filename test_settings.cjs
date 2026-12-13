@@ -42,6 +42,8 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
    window.chrome.webview={addEventListener:(k,fn)=>window.receive=fn,postMessage:o=>{
      if(o.listing){mocks.catalog=o;return}
      if(o.openStageTable){log.push(['open']);return}
+     if(o.editMatrix){queueMicrotask(()=>receive({data:{matrixEditor:mocks.table}}));return}
+     if(o.saveMatrix){mocks.saveMatrix=o.saveMatrix;return}
      if(!o.peak){window.out=o;return}
      const {id,action,speaker,text}=o.peak;
      log.push([action,speaker,text]);
@@ -52,15 +54,15 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
    }};
  });
  await page.goto(pathToFileURL(path.join(root,'index.html')).href);
- const states=()=>page.evaluate(()=>['commentary','insight','voice','mergeBar'].map(id=>$(id).checked));
- assert.deepEqual(await states(),[true,true,true,false]);
+ const states=()=>page.evaluate(()=>['commentary','insight','voice'].map(id=>$(id).checked));
+ assert.deepEqual(await states(),[true,true,true]);
  await page.locator('#voice').uncheck();
  await page.locator('#detailTab').click();await page.selectOption('#meterLayout','top');
- await page.check('#mergeBar');
+ assert.equal(await page.locator('#mergeBar').count(),0);
  await page.reload();
- assert.deepEqual(await states(),[true,true,false,true]);
+ assert.deepEqual(await states(),[true,true,false]);
  await page.locator('#voice').check();
- await page.locator('#detailTab').click();await page.uncheck('#mergeBar');
+ await page.locator('#detailTab').click();
  await page.selectOption('#meterLayout','bottom');await page.locator('#matchTab').click();
  const grip=page.locator('#historySplit');
  const moveGrip=async dy=>{
@@ -75,7 +77,7 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  await moveGrip(40);
  const adjusted=await offset();assert.ok(Math.abs(adjusted-start+30)<=1);
  await page.reload();assert.ok(Math.abs((await offset())-adjusted)<=1);
- assert.deepEqual(await states(),[true,true,true,false]);
+ assert.deepEqual(await states(),[true,true,true]);
  await page.locator('#detailTab').click();assert.ok(await grip.isHidden());
  await page.locator('#screenTab').click();assert.ok(await grip.isHidden());
  await page.locator('#matchTab').click();assert.ok(Math.abs((await offset())-adjusted)<=1);
@@ -140,7 +142,71 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  assert.ok(!await page.locator('#openMatrix').isVisible());
  await page.locator('#detailTab').click();
  assert.ok(await page.locator('#openMatrix').isVisible());
+ const fixtureGrid=await page.evaluate(()=>{
+   const rows=()=>Object.fromEntries(stages.map(({name})=>[name,{}]));
+   const book={headers:shortNames,rows:rows(),pairs:Object.fromEntries(shortNames.map(n=>[n,rows()])),revision:'old'};
+   book.rows.AIRPORT={バル:2,テム:-3};
+   $('me').value='バルシリーズ';$('foe').value='テムジン';$('stage').value='AIRPORT';$('map').value='';
+   mocks.table=book;
+   return book;
+ });
  await page.locator('#openMatrix').click();
+ await page.waitForSelector('#matrixDialog[open]');
+ const cell=page.locator('#matrixTable tbody tr:nth-child(3) td:nth-child(5) button');
+ const field=page.locator('#matrixInput'),save=page.locator('#saveMatrix');
+ assert.equal(await page.locator('#matrixSheet option').count(),16);
+ assert.equal(await page.locator('#matrixTable button').count(),240);
+ assert.equal(await page.inputValue('#matrixSheet'),'バル');
+ assert.equal(await cell.innerText(),'+5');
+ assert(await page.evaluate(()=>['matrixDialog','matrixScroll'].every(id=>$(id).scrollWidth<=$(id).clientWidth+1)));
+ await cell.click();await field.fill('＋６．５');
+ assert.match(await page.innerText('#matrixPreview'),/\+6.5/);
+ assert.equal(await page.evaluate(()=>evaluate(0,60).map),5);
+ await page.locator('#swapMatrix').click();
+ assert.equal(await page.inputValue('#matrixSheet'),'テム');
+ assert.match(await page.innerText('#matrixPreview'),/逆側.*-6.5/);
+ await page.locator('#currentMatrix').click();
+ await cell.click();await field.fill('12x');assert(await save.isDisabled());
+ await field.press('Escape');assert.equal(await cell.innerText(),'+6.5');
+ await cell.click();await field.fill('0');assert.equal(await cell.innerText(),'0');
+ await field.fill('');assert.equal(await cell.innerText(),'+5');assert(await save.isDisabled());
+ await field.fill('3');await page.locator('#resetMatrix').click();assert.equal(await cell.innerText(),'+5');
+ await page.selectOption('#matrixSheet','ステージ相性');
+ await cell.click();await field.fill('-4');
+ await page.locator('#currentMatrix').click();assert.equal(await cell.innerText(),'+6');
+ await cell.click();await field.fill('7.5');
+ await page.setViewportSize({width:1470,height:900});
+ await page.mouse.move(3,3);
+ fs.mkdirSync('verification',{recursive:true});
+ await page.locator('#matrixDialog').screenshot({path:'verification/stage-editor.png'});
+ await save.click();
+ assert.deepEqual(await page.evaluate(()=>mocks.saveMatrix),{revision:'old',changes:[['ステージ相性','AIRPORT','テム',-4],['バル','AIRPORT','テム',7.5]]});
+ await page.evaluate(()=>receive({data:{matrixSaveError:'保存に失敗'}}));
+ assert(await save.isEnabled());assert.equal(await cell.innerText(),'+7.5');
+ page.once('dialog',d=>d.dismiss());await page.click('#closeMatrix');
+ assert(await page.isVisible('#matrixDialog'));
+ await save.click();
+ await page.evaluate(()=>{
+   mocks.table.rows.AIRPORT['テム']=-4;
+   mocks.table.pairs['バル'].AIRPORT['テム']=7.5;
+   mocks.table.revision='new';
+   receive({data:{matrixSaved:mocks.table}});
+ });
+ assert.equal(await page.evaluate(()=>evaluate(0,60).map),7.5);
+ assert(await save.isDisabled());
+ await page.click('#closeMatrix');
+ await page.click('#openMatrix');
+ await cell.click();await field.fill('');await save.click();
+ assert.deepEqual(await page.evaluate(()=>mocks.saveMatrix.changes),[['バル','AIRPORT','テム',null]]);
+ await page.evaluate(()=>{delete mocks.table.pairs['バル'].AIRPORT['テム'];receive({data:{matrixSaved:mocks.table}})});
+ assert.equal(await page.evaluate(()=>evaluate(0,60).map),6);
+ await page.click('#closeMatrix');
+ await page.evaluate(({rows,headers})=>{mocks.table={rows,headers,revision:'legacy'}},fixtureGrid);
+ await page.click('#openMatrix');
+ assert.equal(await page.locator('#matrixSheet option').count(),1);
+ await page.click('#closeMatrix');
+ await page.setViewportSize({width:931,height:630});
+ await page.locator('#openMatrixExcel').click();
  const tested=await page.evaluate(async data=>{
    const ensure=(v,m)=>{if(!v)throw Error(m+' '+JSON.stringify(log.slice(-5)))};
    ensure(log.some(l=>l[0]==='open'),'open');
@@ -200,14 +266,23 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  const last=async()=>(await logs()).at(-1);
  assert.deepEqual(await page.locator('#speaker option').allTextContents(),['A','B','予備']);
  assert.equal(await page.inputValue('#analyst'),'B');
+ const setVolume=amount=>page.evaluate(n=>{const v=$('voiceVolume');v.value=n;v.dispatchEvent(new Event('input',{bubbles:true}))},amount);
+ assert.equal(await page.inputValue('#voiceVolume'),'100');
+ await setVolume(0);
+ const beforeMute=(await logs()).length;
+ await speak('無音');await page.click('#testSpeech');assert.equal((await logs()).length,beforeMute);
+ await setVolume(42);
+ assert.equal(await page.innerText('#volumePercent'),'42%');
  await page.evaluate(()=>mocks.fail='A');
  await speak('やり直し');
+ assert.equal(await page.evaluate(()=>mocks.last.volume),.42);
  assert.deepEqual((await logs()).slice(-2).map(x=>x[1]),['A','予備']);
  await speak('継続');assert.equal((await last())[2],'やり直し');
  await page.evaluate(()=>mocks.last.onend());assert.deepEqual(await last(),['win','予備','継続']);
  await page.evaluate(()=>{mocks.fail='';mocks.old=mocks.last});
  await page.locator('#speaker').selectOption('A');
  await page.locator('#testSpeech').click();
+ assert.equal(await page.evaluate(()=>mocks.last.volume),.42);
  assert.equal((await last())[1],'A');
  await page.evaluate(()=>mocks.last.onend());assert.equal((await last())[1],'B');
  await page.evaluate(()=>{mocks.last.onend();SpeechOutput.say('実況1','解説1')});
@@ -228,6 +303,8 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  await page.evaluate(()=>SpeechOutput.say('取り返した！','解説のテスト'));await page.waitForFunction(()=>log.at(-1)[0]==='play');
  const rows=await logs();
  assert.deepEqual(rows.at(-2),['/synthesis','7',{speedScale:1.5,text:'取り返した！'}]);
+ assert.equal(await page.evaluate(()=>mocks.playing.volume),.42);
+ await setVolume(28);assert.equal(await page.evaluate(()=>mocks.playing.volume),.28);
  await page.evaluate(()=>mocks.playing.onended());await page.waitForFunction(()=>log.at(-1)[0]==='play');
  assert.deepEqual((await logs()).at(-2),['/synthesis','8',{speedScale:1.5,text:'解説のテスト'}]);
  await page.evaluate(()=>{mocks.playing.onended();mocks.slow=true});
@@ -236,6 +313,7 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  await page.selectOption('#speaker','Japanese Male 2');
  await page.evaluate(()=>SpeechOutput.say('大技です！','解説です'));await page.waitForFunction(()=>log.at(-1)[0]==='play');
  assert.deepEqual((await logs()).at(-2),['speak','Japanese Male 2','大技です！']);
+ assert.equal(await page.evaluate(()=>mocks.playing.volume),.28);
  await page.evaluate(()=>mocks.playing.onended());await page.waitForFunction(()=>log.at(-1)[0]==='play');
  assert.deepEqual((await logs()).at(-2),['speak','Japanese Female 1','解説です']);
  assert.equal((await logs()).filter(x=>x[0]==='play').length,4);
@@ -273,6 +351,7 @@ const fixture=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')
  assert.equal(await page.isChecked('#expressive'),true);
  await page.uncheck('#expressive');
  assert.equal(await page.inputValue('#voiceEngine'),'voicevox');
+ assert.equal(await page.inputValue('#voiceVolume'),'28');
  await page.waitForFunction(()=>$('speaker').value==='7');
  await select('windows');assert.equal(await page.inputValue('#speaker'),'A');
  assert.equal(await page.inputValue('#analyst'),'予備');

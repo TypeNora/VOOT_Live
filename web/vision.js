@@ -151,10 +151,15 @@ const Vision=(()=>{
    const d=Array.from(s,c=>Number(c)-mean),norm=Math.hypot(...d);
    return d.map(u=>u/norm);
  });
- function readDistance(data){
-   if(data.length<w*125*4)return null;
+ // Reuse the same scratch arrays for digit and color matching.
+ const distanceChannels=Array.from({length:4},()=>new Float32Array(33*14));
+ const distanceSample=new Float32Array(54);
+ // A partial reading is never returned as an exact distance.
+ function readDistance(data,hint){
+   if(hint){hint.color='';hint.hundreds=null}
+   if(!data||data.length<w*125*4)return null;
    const width=33;
-   const channels=Array.from({length:4},()=>new Float32Array(width*14));
+   const channels=distanceChannels;
    for(let y=0;y<14;y++)for(let x=0;x<width;x++){
      const i=y*width+x,k=((111+y)*w+272+x)*4;
      const r=data[k],g=data[k+1],b=data[k+2];
@@ -164,26 +169,27 @@ const Vision=(()=>{
      // On blue floors the translucent gold strokes pick up part of the blue.
      channels[3][i]=Math.max(0,Math.min(r-b*.68,(g-b*.68)*1.25));
    }
-   const sample=new Float32Array(54);
-   function digit(p,start){
+   const sample=distanceSample;
+   function digit(p,start,tint=false){
      let sum=0,sq=0;
      for(let y=0,k=0;y<9;y++)for(let x=0;x<6;x++){
        const v=p[start+y*width+x];
        sample[k++]=v;sum+=v;sq+=v*v;
      }
      const norm=Math.sqrt(Math.max(0,sq-sum*sum/54));
-     if(norm<27||sum<350)return null;
+     if(!tint&&(norm<27||sum<350))return null;
+     const scale=tint?Math.max(norm,50):norm;
      let best=-1,digit=-1;
      for(let n=0;n<10;n++){
        let v=0;
        for(let i=0;i<54;i++)v+=sample[i]*numerals[n][i];
-       if(v/norm>best){best=v/norm;digit=n}
+       if(v/scale>best){best=v/scale;digit=n}
      }
      return {n:digit,score:best};
    }
    // A two-digit reading ends earlier. Its decimal is often too dark to
    // locate. For three digits also check the gap above the decimal point.
-   let best=0,distance=null;
+   let best=0,distance=null,first=null;
    for(const [c,p] of channels.entries()){
      const short=c===1;
      for(let dy=1;dy<=3;dy++)for(let dx=-1;dx<=1;dx++){
@@ -192,16 +198,68 @@ const Vision=(()=>{
        const point=p[dot+7*width]+p[dot+8*width]+p[dot+9*width];
        const above=p[dot+width]+p[dot+3*width]+p[dot+5*width];
        if(!short&&point-above<19)continue;
-       const digs=(short?[1,6,17]:[1,6,12,23]).map(x=>digit(p,off+x));
-       if(digs.some(d=>!d||d.score<.21))continue;
-       const [a,b,u,f]=digs.map(d=>d.n);
-       const fit=digs.reduce((sum,d)=>sum+d.score,0)/digs.length;
-       if(fit<=best||digs[0].score<.55||!short&&(a===0||a===1&&digs[1].score<.42))continue;
+       const a=digit(p,off+1);
+       if(!a||a.score<.55||!short&&a.n===0)continue;
+       if(!short&&(!first||a.score>first.score))first=a;
+       const b=digit(p,off+6);
+       if(!b||b.score<.21||!short&&a.n===1&&b.score<.42)continue;
+       const u=digit(p,off+(short?17:12));
+       if(!u||u.score<.21)continue;
+       const f=short?null:digit(p,off+23);
+       if(!short&&(!f||f.score<.21))continue;
+       const fit=(a.score+b.score+u.score+(f?.score??0))/(short?3:4);
+       if(fit<=best)continue;
        best=fit;
-       distance=short?a*10+b+u/10:a*100+b*10+u+f/10;
+       distance=short?a.n*10+b.n+u.n/10:a.n*100+b.n*10+u.n+f.n/10;
      }
    }
-   return best>=.58?distance:null;
+   if(best>=.58)return distance;
+   if(hint)distanceHint(data,first,digit,hint);
+   return null;
+ }
+ // The color in the HUD is translucent. Match the shapes in color differences
+ // so a blue floor, a red flash or a white sky alone cannot set the range.
+ function distanceHint(data,first,digit,hint){
+   const [red,blue,white,gold]=distanceChannels;
+   let neutral=0,goldStroke=0;
+   for(let y=0;y<14;y++)for(let x=0;x<33;x++){
+     const i=y*33+x,k=((111+y)*w+272+x)*4;
+     const r=data[k],g=data[k+1],b=data[k+2];
+     red[i]=r-(g+b)/2;
+     blue[i]=b-(r+g)/2;
+     white[i]=Math.min(r,g,b);
+     gold[i]=(r+g)/2-b;
+     if(x>=1&&x<=6&&y>=2&&y<=10&&Math.min(r,g)-b>25)goldStroke++;
+     if(white[i]>50&&Math.max(r,g,b)-white[i]<35)neutral++;
+   }
+   // A short read has two digits before the dot, a long one has three.
+   // The first digit begins at (1,2) within the same sample as the full read.
+   const at=(p,x)=>digit(p,67+x,true);
+   const short=p=>(at(p,0).score+at(p,5).score+at(p,16).score)/3;
+   const long=(p,a)=>(a.score+at(p,5).score+at(p,11).score+at(p,22).score)/4;
+   const a=at(gold,0),yellow=long(gold,a);
+   // Accept an isolated hundreds digit only with a clear yellow stroke.
+   const isolated=goldStroke>=10&&a.score>=.72;
+   const goldDigit=(isolated||yellow>=.48&&a.score>=.58)&&a.n>=1&&a.n<=3;
+   const close=short(red),touch=short(blue);
+   const pale=at(white,0),far=long(white,pale);
+   const dot=67+8;
+   const single=blue[dot+7*33]+blue[dot+8*33]+blue[dot+9*33]-
+     blue[dot+33]-blue[dot+3*33]-blue[dot+5*33]>54&&
+     (at(blue,0).score+at(blue,11).score)/2>=.56;
+   if(goldDigit){
+     hint.color='yellow';
+     hint.hundreds=a.n;
+   }else if(single||touch>=.54&&touch>yellow+.08&&touch>close&&touch>far){
+     hint.color='blue';
+   }else if(close>=.47&&close>yellow+.04&&close>far){
+     hint.color='red';
+   }else if(far>=.51&&far>yellow+.08&&neutral>=20&&(pale.n>=4||pale.score<.55)){
+     hint.color='white';
+   }else if(first?.score>=.58&&first.n>=1&&first.n<=3&&yellow>=.38){
+     hint.color='yellow';
+     hint.hundreds=first.n;
+   }
  }
  // UNDERSEA_PLANT only. Follow the slanted deck/water boundary near the
  // foreground VR. A blue backdrop, the HUD and the luminous paving inside

@@ -1,5 +1,5 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><title>VOOT LIVE</title><link rel=stylesheet href=style.css>
-<header><strong><em>◢</em> VOOT <b>LIVE</b></strong><form id="urlform"><input id="url" placeholder="YouTube の動画・ライブ・チャンネル・再生リストの URL" required><button class="main">開く</button></form><button id="windowSource" type="button" title="このPCの別ウィンドウの映像だけを表示">ウィンドウ選択</button><button id="channel" title="再生リスト「対戦参考」から選ぶ">対戦動画</button><button type="button" id="expandVideo" aria-pressed="false" aria-controls="settingsRail" title="右の設定と履歴を閉じ、映像を広げます">映像を拡大</button><button id="obs">OBS用URLをコピー</button></header>
+<header><strong><em>◢</em> VOOT <b>LIVE</b></strong><form id="urlform"><input id="url" placeholder="YouTube の動画・ライブ・チャンネル・再生リストの URL" required><button class="main">開く</button></form><button id="windowSource" type="button" title="このPCの別ウィンドウの映像だけを表示">ウィンドウ選択</button><button id="channel" title="再生リスト「対戦参考」から選ぶ">対戦動画</button><button type="button" id="expandVideo" aria-pressed="false" aria-controls="settingsRail" title="右の設定と履歴を閉じ、映像を広げます">映像を拡大</button><button id="obs">OBS用URLをコピー</button><button type="button" id="openChecks" aria-haspopup="dialog" title="基本動作の確認結果を開きます">動作確認</button></header>
 <main><article>
 <div id="screen"><div id="player"></div><video id="localPreview" muted playsinline disablepictureinpicture hidden></video>
 <div id="cropLayer" tabindex="0" hidden aria-label="対戦画面の左上から右下までドラッグ。Escで取り消し"><div id="cropBox" class="selectedRegion" data-side="0" data-label="1P" hidden></div><div id="cropBox2" class="selectedRegion" data-side="1" data-label="2P" hidden></div></div><div id="empty"><em>◢</em><h1>対戦を実況する</h1>YouTube の URL を貼り付けるか、ウィンドウを選択してください。<p>オラタン 5.66　／　16:9、4:3、左右分割に対応</p></div><div id="gainMe" class="gains" aria-label="自機の加点"></div><div id="gainFoe" class="gains" aria-label="相手の加点"></div><div class="captionBounds" id="captionBounds"><div id="cast" hidden tabindex="0" title="ドラッグで移動。矢印キーで微調整" aria-label="実況と解説の字幕" aria-live="polite" aria-atomic="true"><div id="captionSample" hidden>字幕をドラッグして移動</div><h2 id="headline"></h2><div id="detail"></div><div id="analysis"></div></div></div></div>
@@ -13,7 +13,8 @@
 <div id="controls"><select id="language" aria-label="実況・解説の言語" title="実況と解説の言語"><option value="ja">日本語</option><option value="en">English</option></select>
 <button id="programMode" type="button" title="映像と字幕、評価ゲージを表示。画面クリックで戻る">OBS表示</button>
 <button id="screenLayout" type="button" aria-pressed="false" aria-controls="screen" title="映像上の字幕・加点・評価ゲージをまとめて移動">配置を編集</button>
-<button id="moveCaption" aria-pressed="false" aria-controls="cast" title="字幕をドラッグして移動。矢印キーで微調整">字幕を移動</button><label title="実況の字幕を表示"><input type=checkbox id="commentary" checked> 実況</label><label title="解説の字幕を表示"><input type=checkbox id="insight" checked> 解説</label><label title="字幕の表示に関係なく、実況と解説を両方読み上げます"><input type=checkbox id="voice" checked> 読み上げ</label><label title="感嘆表現（おおっ！ など）。次の発言から反映します"><input type=checkbox id="expressive" aria-label="感嘆表現"> <span class="long">感嘆表現</span><span class="short">感嘆</span></label><label title="収録解説を優先"><input type=checkbox aria-label="収録解説を優先" id="guide" checked> <span class="long">収録解説を優先</span><span class="short">収録優先</span></label></div>
+<button id="moveCaption" aria-pressed="false" aria-controls="cast" title="字幕をドラッグして移動。矢印キーで微調整">字幕を移動</button>
+<label title="評価ゲージと評価文字を表示"><input type=checkbox id="meter" aria-label="評価ゲージ" checked> <span>評価<span class="meterSuffix">ゲージ</span></span></label><label title="実況の字幕を表示"><input type=checkbox id="commentary" checked> 実況</label><label title="解説の字幕を表示"><input type=checkbox id="insight" checked> 解説</label><label title="字幕の表示に関係なく、実況と解説を両方読み上げます"><input type=checkbox id="voice" checked> 読み上げ</label><label title="感嘆表現（おおっ！ など）。次の発言から反映します"><input type=checkbox id="expressive" aria-label="感嘆表現"> <span class="long">感嘆表現</span><span class="short">感嘆</span></label><label title="収録解説を優先"><input type=checkbox aria-label="収録解説を優先" id="guide" checked> <span class="long">収録解説を優先</span><span class="short">収録優先</span></label></div>
 </div></div>
 <div id="playbackNote" role="status" hidden></div>
 <section id="panel">
@@ -25,8 +26,8 @@
 <small id="info" role="status"></small>
 </article><div class="rail" id="settingsRail"><aside>
 <div class="line tabHeader">
-<div role="tablist" aria-label="実況の設定"><button id="matchTab" role="tab" aria-selected="true" aria-controls="matchSettings">戦況設定</button><button id="detailTab" role="tab" aria-selected="false" aria-controls="detailSettings" tabindex="-1">詳細設定</button><button id="screenTab" role="tab" aria-selected="false" aria-controls="screenSettings" tabindex="-1">画面設定</button></div>
-<label><input type=checkbox id="meter" checked> 評価ゲージ</label></div>
+<div role="tablist" aria-label="実況の設定"><button id="matchTab" role="tab" aria-selected="true" aria-controls="matchSettings">戦況設定</button><button id="detailTab" role="tab" aria-selected="false" aria-controls="detailSettings" tabindex="-1">詳細設定</button><button id="screenTab" role="tab" aria-selected="false" aria-controls="screenSettings" tabindex="-1">画面設定</button><button id="csvTab" role="tab" aria-selected="false" aria-controls="csvSettings" tabindex="-1">CSV編集</button></div>
+</div>
 <div role="tabpanel" id="matchSettings" aria-labelledby="matchTab">
 <div class="viewSwitch"><label><span id="meLabel">1P 自機（上段・赤）</span><select id="me"></select></label><button type="button" id="swap" aria-label="1Pと2Pの視点を入れ替え" title="1Pと2Pの視点を入れ替え">1P ⇄ 2P</button><label><span id="foeLabel">2P 相手（下段・青）</span><select id="foe"></select></label></div>
 <div id="techPanel">
@@ -98,34 +99,27 @@
 <section id="layoutOptions" aria-label="映像内の配置">
 <label for="meterLayout">評価ゲージの配置</label>
 <select id="meterLayout">
+<option value="top" selected>ライフゲージの上に横ゲージ</option>
 <option value="bottom">映像の下に横ゲージ</option>
-<option value="top">ライフゲージの上に横ゲージ</option>
 <option value="sides">映像の左右に縦ゲージ</option>
 <option value="float">映像の中に横ゲージ</option>
 </select>
 <div class="meterFade"><label for="meterTransparency">評価バーの透明度</label><output id="meterTransparencyValue" for="meterTransparency">0%</output><input type="range" id="meterTransparency" min="0" max="100" step="1" value="0" title="0%でくっきり表示、100%で透明"></div>
-<label id="mergeOption" hidden><input type="checkbox" id="mergeBar"> 増えた分の帯をゲージに合流させる</label>
-<div class="layoutActions"><button type="button" id="editLayout" aria-pressed="false" aria-controls="screen">配置を編集</button><button type="button" id="resetLayout" title="字幕・加点・映像内のゲージを初期位置に戻す">初期位置に戻す</button></div>
+<div class="layoutActions"><button type="button" id="editLayout" aria-pressed="false" aria-controls="screen">配置を編集</button><button type="button" id="resetLayout" title="ゲージを上に、字幕を下中央に、評価文字を字幕の両脇に戻す">初期位置に戻す</button></div>
 <button type="button" id="resetCaption" title="字幕だけを映像の下中央に戻す">字幕だけ初期位置に戻す</button>
 <small id="layoutHint" role="status"></small>
 </section>
-<section id="scoreOptions" aria-label="評価基準">
-<div class="layoutActions"><button type="button" id="openDiagram">機体相性表を開く</button><button type="button" id="refreshScores">評価基準を再読み込み</button></div>
-<small>本体と同じ場所の「機体相性.csv」「機体評価.csv」「状況評価.csv」で、機体相性、開幕・距離、状況別の点数を変更できます。</small>
-<small id="scoreStatus" role="status">標準の評価基準を使用中</small>
-</section>
-<button type="button" id="showLaunchPoints" aria-expanded="false" aria-controls="launchScores">持続の評価値一覧</button>
-<div id="launchScores" hidden>
-<small>金色の持続ボタンは、使った側に4秒間、表の点数をそのまま加えます。体力差や残り時間による補正はかかりません。発動条件を満たさないときは0点です。</small>
-<table aria-label="持続の基本点"><thead><tr><th>機体</th><th>基本点と技名</th></tr></thead><tbody></tbody></table>
-<small>脱衣と巨大化は手動のみ。マインとウニが重なるときは高い方だけを加点します。HITで二重には加点しません。</small>
-</div>
 <section id="soundOptions" aria-label="音声設定">
 <div class="speechGrid"><label for="voiceEngine">読み上げソフト</label><select id="voiceEngine">
 <option value="windows">Windows 音声</option><option value="voicevox">VOICEVOX</option><option value="voicepeak">VOICEPEAK</option>
 </select>
 <label for="speaker">実況の声</label><select id="speaker"></select>
-<label for="analyst">解説の声</label><select id="analyst"></select></div>
+<label for="analyst">解説の声</label><select id="analyst"></select>
+<label for="voiceVolume">読み上げ音量</label>
+<div class="volumeRow" title="実況と解説の音量です。Windows 音声は次のセリフから変わります。">
+<input type="range" id="voiceVolume" min="0" max="100" step="1" value="100">
+<output id="volumePercent" for="voiceVolume">100%</output>
+</div></div>
 <div class="stageRow"><button id="reloadSpeakers">話者を再取得</button><button id="testSpeech">声を聞き比べる</button></div>
 <small role="status" id="voiceStatus"></small>
 
@@ -133,15 +127,36 @@
 <section id="translateOptions">
 <label title="このPCで翻訳します。音声の送信や録音ファイルの保存は行いません。"><input type="checkbox" id="translateStream" disabled> 配信の日本語音声を英語字幕に（試用）</label>
 <small id="streamState" role="status">YouTube の再生中に使えます。英訳中は自動実況と読み上げを休止します。</small></section>
-<section id="moveOptions"><h3>攻撃の編集</h3>
-<p>本体と同じ場所の「攻撃.csv」をCSV UTF-8で保存します。「持続点」が空欄か0なら通常攻撃、正の数なら4秒間その点数を加算します。デスモードと変形は条件名を残すと状況に応じて加点します。</p>
-<button type="button" id="refreshMoves">攻撃を再読み込み</button>
-<small id="moveStatus" role="status">標準の攻撃を使用中</small></section>
 <section id="matrixRow" hidden>
-<button id="openMatrix">ステージ相性表を開く</button>
+<div class="line"><button type="button" id="openMatrix">ステージ相性表を開く</button><button type="button" id="openMatrixExcel">Excelで開く</button></div>
 <small id="matrixStatus" role="status">相性表を確認中…</small>
-<p>自機のシートで、ステージの行と相手の列に点数を入力します。保存すると自動で反映されます。</p>
+<p>表のマスを押して、共通点と相手別の点数を編集できます。Excelでの変更も保存後に反映されます。</p>
 </section>
+</div>
+<div role="tabpanel" id="csvSettings" aria-labelledby="csvTab" hidden>
+<section id="commentaryOptions"><h3>状況説明</h3>
+<p>開幕は機体とステージごと、距離別の解説は全ステージ共通で設定します。字幕と読み方も変更できます。</p>
+<button type="button" id="editCommentary" aria-haspopup="dialog" disabled>状況説明を編集</button>
+<div class="line"><button id="openCommentary" type="button" title="状況説明のCSVフォルダーを開く">フォルダーを開く</button><button id="refreshCommentary" type="button" title="状況説明を再読み込み">再読み込み</button></div>
+<small id="commentaryStatus" role="status">標準の状況説明を使用中</small></section>
+<section id="scoreOptions" aria-label="評価基準"><h3>評価基準</h3>
+<div class="layoutActions"><button type="button" id="openDiagram">機体相性表を開く</button><button type="button" id="refreshScores">評価基準を再読み込み</button></div>
+<small>本体と同じ場所の「機体相性.csv」「機体評価.csv」「状況評価.csv」で、機体相性、開幕・距離、状況別の点数を変更できます。</small>
+<small id="scoreStatus" role="status">標準の評価基準を使用中</small>
+</section>
+<section id="moveOptions"><h3>攻撃の編集</h3>
+<p>「攻撃.csv」をCSV UTF-8で保存します。「持続点」は空欄か0で通常攻撃、正の数で持続技です。「持続秒数」は空欄で4秒です。デスモードと変形は条件名を残すと状況に応じて加点します。</p>
+<button type="button" id="refreshMoves">攻撃を再読み込み</button>
+<button type="button" id="showLaunchPoints" aria-expanded="false" aria-controls="launchScores">持続の評価値一覧・時間設定</button>
+<div id="launchScores" hidden>
+<small>技ごとに加点する秒数を設定できます。空欄は4秒です。小数も使えます。体力差や残り時間による減点はありません。条件を満たさないときは0点です。</small>
+<table aria-label="持続の基本点と秒数"><thead><tr><th>機体</th><th><div class="durationLine"><span>技名</span><span>基本点</span><span>秒数</span></div></th></tr></thead><tbody></tbody></table>
+<div id="durationActions"><small id="durationStatus" role="status"></small><div class="line">
+<button type="button" id="undoDurations" disabled>変更を取り消す</button><button type="button" id="saveDurations" disabled>秒数を保存</button>
+</div></div>
+<small>脱衣と巨大化は手動のみ。マインとウニが重なるときは高い方だけを加点します。HITで二重には加点しません。</small>
+</div>
+<small id="moveStatus" role="status">標準の攻撃を使用中</small></section>
 </div>
 <!-- Value sources for saved scoring rules and the HUD. Only their option lists are cloned into the rules editor. -->
 <div hidden>
@@ -153,6 +168,44 @@
 <section id="journal"><div class="line"><h3>解説履歴 <span id="entries">0</span></h3><button id="clearHistory" disabled>履歴を消す</button></div>
 <p id="emptyHistory">実況と解説がここに残ります。時刻を押すとその場面に戻れます。</p>
 <ol id="history" aria-label="実況と解説の履歴"></ol></section></div></main>
+<dialog id="commentaryDialog" aria-labelledby="commentaryTitle">
+<div class="line scriptHead"><h3 id="commentaryTitle">状況説明の編集</h3><button type="button" id="closeCommentary">閉じる</button></div>
+<div class="scriptTools">
+<div class="scriptKinds" role="group" aria-label="編集する内容">
+<button type="button" data-script-kind="opening" aria-pressed="true">開幕</button>
+<button type="button" data-script-kind="distance" aria-pressed="false">距離別</button>
+<button type="button" data-script-kind="phrases" aria-pressed="false">言い換え・読み方</button>
+</div>
+<label for="scriptScope" id="scriptScopeLabel">自機</label><select id="scriptScope"></select>
+<input type="search" id="scriptSearch" placeholder="ステージ名やセリフを検索" aria-label="状況説明を検索">
+</div>
+<p id="scriptHint"></p>
+<div class="scriptWrap"><table id="scriptTable" aria-label="状況説明"><thead></thead><tbody></tbody></table>
+<p id="scriptEmpty" hidden>該当する行がありません。検索語や絞り込みを変えてください。</p></div>
+<div class="scriptFoot">
+<div><strong id="scriptSource"></strong><small id="scriptStatus" role="status"></small></div>
+<button id="undoCommentary" type="button" disabled>変更を取り消す</button>
+<button id="saveCommentary" type="button" disabled>変更を保存</button>
+</div>
+</dialog>
+<dialog id="matrixDialog" aria-labelledby="matrixTitle">
+<div class="line"><h3 id="matrixTitle">ステージ相性表</h3><span id="matrixSource">VOOT_ステージ相性.xlsx</span><button type="button" id="closeMatrix">閉じる</button></div>
+<div class="matrixPick">
+<label>シート<select id="matrixSheet"></select></label>
+<label>ステージ<select id="matrixStage"></select></label>
+<label><span id="matrixPilotLabel">相手</span><select id="matrixPilot"></select></label>
+<button type="button" id="swapMatrix" title="自機と相手を入れ替え">⇄ 入れ替え</button>
+<button type="button" id="currentMatrix">現在の対戦</button>
+<output id="matrixPreview" aria-live="polite"></output>
+</div>
+<div id="matrixHint"></div>
+<div id="matrixScroll"><table id="matrixTable" aria-label="ステージごとの点数"></table></div>
+<div class="diagramActions">
+<small id="matrixEditStatus" role="status"></small>
+<button type="button" id="resetMatrix" disabled>変更を取り消す</button>
+<button type="button" id="saveMatrix" disabled>変更を保存</button>
+</div>
+</dialog>
 <dialog id="diagramDialog" aria-labelledby="diagramTitle">
 <div class="line"><h3 id="diagramTitle">機体相性表</h3><span id="diagramSource"></span><button type="button" id="closeDiagram">閉じる</button></div>
 <div class="diagramPick">
@@ -162,10 +215,14 @@
 <button type="button" id="currentPair">現在の対戦</button>
 <output id="diagramScore" aria-live="polite"></output>
 </div>
-<div id="diagramKey">行が自機、列が相手です。数字を選ぶと両機の相性と自機の評価点を確認できます。
+<div id="diagramKey">行が自機、列が相手です。数字を押して編集すると、逆側は合計10になるように変わります。
 <span class="plus">有利</span><span class="even">互角</span><span class="minus">不利</span></div>
 <div id="diagramScroll"><table id="diagramTable" aria-label="自機から見た機体相性"></table></div>
-<small>評価点 ＝（自機の相性値 − 相手の相性値）× 10　　この表で機体を選んでも、実況中の設定は変わりません。</small>
+<div class="diagramActions">
+<small id="diagramStatus" role="status"></small>
+<button type="button" id="resetDiagram" disabled>変更を取り消す</button>
+<button type="button" id="saveDiagram" disabled>変更を保存</button>
+</div>
 </dialog>
 <dialog id="library" aria-labelledby="libraryTitle"><div class="line"><h3 id="libraryTitle">対戦動画を選択</h3><button id="closeLibrary">閉じる</button></div>
 <input id="searchVideos" type="search" placeholder="機体名や動画タイトルで絞り込み" aria-label="動画を検索">
@@ -173,4 +230,11 @@
 <dialog id="mapDialog" aria-labelledby="mapTitle"><div class="line"><h3 id="mapTitle"></h3><button id="zoomMap">拡大</button><button id="closeMap">閉じる</button></div>
 <div id="mapView"><img id="mapImage" alt="ステージの俯瞰図と地形の説明"></div><small>俯瞰図制作　ずんだもん　／　目測のため実際の配置と異なる場合があります。</small></dialog>
 <button id="exitProgram" type="button" aria-label="操作画面に戻る" hidden></button>
-<script src=clock.js></script><script src=demo.js></script><script src=stages.js></script><script src=floor.js></script><script src=card-names.js></script><script src=battle.js></script><script src=vision.js></script><script src=links.js></script><script src=playback.js></script><script src=english.js></script><script src=speech.js></script><script src=app.js></script></html>
+<dialog id="checkDialog" aria-labelledby="checkTitle">
+ <div class="line"><h2 id="checkTitle">基本動作の確認</h2><button type="button" id="closeChecks" autofocus>閉じる</button></div>
+ <p>起動時に自動で確認します。対戦中の映像・評価・音声には影響しません。</p>
+ <ul id="checkRows"></ul>
+ <p>CSV を修正したら「CSV編集」で読み込み直してください。実際の映像での判定精度、音声の再生、OBS 側の表示は配信前にご確認ください。</p>
+ <div class="line"><strong id="checkTotal" role="status"></strong><button type="button" id="rerunChecks">もう一度確認</button></div>
+</dialog>
+<script src=clock.js></script><script src=demo.js></script><script src=stages.js></script><script src=floor.js></script><script src=card-names.js></script><script src=battle.js></script><script src=vision.js></script><script src=links.js></script><script src=playback.js></script><script src=english.js></script><script src=speech.js></script><script src=commentary-editor.js></script><script src=app.js></script><script src=checks.js></script></html>

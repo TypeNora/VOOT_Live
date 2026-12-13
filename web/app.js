@@ -1,5 +1,6 @@
 'use strict';
-const $=id=>document.getElementById(id), val=id=>$(id).value.trim(), text=(id,s)=>$(id).textContent=s;
+const $=id=>document.getElementById(id), val=id=>$(id).value.trim(), text=(id,s)=>setIfChanged($(id),'textContent',String(s));
+function setIfChanged(el,key,value){if(el[key]!==value)el[key]=value;return value}
 const bridge=window.chrome?.webview, sample='I8DW4i2XQAw', testing=location.search==='?test';
 const options=(node,list)=>list.forEach(s=>node.append(new Option(s||'不明',s)));
 const machines=['ライデン','シュタインボック','グリスボック','テムジン','10／80SP','バルシリーズ','エンジェラン','スペシネフ','アファームドST','アファームドBT','アファームドC','サイファー','フェイイェンKn','ドルドレイ','アジム'];
@@ -33,6 +34,7 @@ function acceptMatrix({rows,headers,pairs={},error}){
  stagePoints=next;pairPoints=pairs;
  const size=shortNames.length*stages.length;
  text('matrixStatus',multi?'相手別 '+filled+' / '+size*shortNames.length+'　共通 '+count+' / '+size:count+' / '+size+' 入力済み');
+ delete $('matrixStatus').dataset.missing;
  $('matrixStatus').classList.remove('invalid');
 }
 function stageOverride(me,foe,stage){
@@ -42,36 +44,288 @@ function stageOverride(me,foe,stage){
  return value??(reverse==null?null:-reverse);
 }
 async function refreshMatrix(){
- if(matrixBusy)return;
+ if(matrixBusy||matrixDialog.open||$('openMatrix').disabled)return;
+ const generation=matrixGeneration;
  matrixBusy=true;
  try{
    const res=await fetch('/stage-table',{cache:'no-store'});
    if(!res.ok)throw new Error('相性表を読み込めません');
    const data=await res.json(),signature=JSON.stringify(data);
-   if(matrixSignature!==signature){
-     acceptMatrix(data);matrixSignature=signature;render();
+   if(generation===matrixGeneration){
+     $('matrixStatus').dataset.missing=String(data.missing===true);
+     if(matrixSignature!==signature)updateMatrix(data);
    }
  }catch(e){
+   if(generation!==matrixGeneration)return;
    $('matrixStatus').classList.add('invalid');
    text('matrixStatus',(e instanceof TypeError?'相性表を確認中です':e.message)+(Object.keys(stagePoints).length?'。前回の値を使用':'。補正なし'));
    matrixSignature='';
  }finally{matrixBusy=false}
 }
-$('openMatrix').onclick=()=>bridge?.postMessage({openStageTable:true});
-// This viewer uses the live scoring function but never writes to the match controls.
-const diagramDialog=$('diagramDialog');
+// The Excel workbook stays the single source for both the app and external edits.
+const matrixDialog=$('matrixDialog'),matrixDraft=new Map(),commonSheet='ステージ相性';
+let matrixBook=null,matrixSaving=false,matrixGeneration=0;
+options($('matrixStage'),stages.map(s=>s.name));
+options($('matrixPilot'),shortNames);
+function updateMatrix(data){
+ acceptMatrix(data);matrixSignature=JSON.stringify(data);
+ roundInfo.deploymentChanged=true;render();
+}
+function matrixStatus(message,state){
+ const count=matrixDraft.size;
+ $('closeMatrix').disabled=matrixSaving;
+ $('resetMatrix').disabled=matrixSaving||!count;
+ $('saveMatrix').disabled=matrixSaving||!count||$('matrixInput')?.getAttribute('aria-invalid')==='true';
+ $('matrixEditStatus').dataset.state=state||(count?'dirty':'');
+ text('matrixEditStatus',message||(count?'黄色の線が変更箇所です。'+count+'マスをまとめて保存できます。':
+   'マスを押して点数を入力します。空欄で自動計算に戻ります。'));
+}
+const matrixKey=(tab,stage,pilot)=>[tab,stage,pilot].join('|');
+function matrixValue(tab,stage,pilot){
+ const edit=matrixDraft.get(matrixKey(tab,stage,pilot));
+ if(edit)return edit[3];
+ return (tab===commonSheet?matrixBook.rows:matrixBook.pairs[tab])[stage][pilot]??null;
+}
+function matrixCell(tab,stage,pilot){
+ const n=matrixValue(tab,stage,pilot);
+ if(n!=null)return {value:n,source:'入力値'};
+ if(tab===commonSheet)return {value:0,source:'未入力'};
+ const reverse=matrixValue(pilot,stage,tab);
+ if(reverse!=null)return {value:-reverse,source:'逆側から'};
+ const diff=(matrixValue(commonSheet,stage,tab)??0)-(matrixValue(commonSheet,stage,pilot)??0);
+ return {value:Opening.round(diff),source:'共通点の差'};
+}
+const matrixNumber=n=>n>0?'+'+n:String(n);
+function paintMatrixCell(btn,tab,stage,pilot){
+ const {value,source}=matrixCell(tab,stage,pilot),auto=source!=='入力値';
+ btn.textContent=auto&&!value?'—':matrixNumber(value);
+ btn.classList.toggle('plus',value>0);
+ btn.classList.toggle('minus',value<0);
+ btn.classList.toggle('auto',auto);
+ btn.classList.toggle('changed',matrixDraft.has(matrixKey(tab,stage,pilot)));
+ btn.title=stage+'　'+tab+' ／ '+pilot+'　'+matrixNumber(value)+'点（'+source+'）';
+ btn.setAttribute('aria-label',btn.title);
+}
+function showMatrixScore(){
+ const tab=val('matrixSheet'),stage=val('matrixStage'),pilot=val('matrixPilot');
+ const {value,source}=matrixCell(tab,stage,pilot);
+ $('matrixPreview').className=value>0?'plus':value<0?'minus':'';
+ text('matrixPreview',source+'　'+matrixNumber(value)+'点');
+ $('swapMatrix').disabled=tab===commonSheet||tab===pilot;
+}
+function selectMatrix(stage,pilot,scroll=true){
+ $('matrixStage').value=stage;$('matrixPilot').value=pilot;
+ const table=$('matrixTable'),r=stages.findIndex(s=>s.name===stage)+1,c=shortNames.indexOf(pilot)+1;
+ for(const node of table.querySelectorAll('.selected'))node.classList.remove('selected');
+ const btn=table.rows[r].cells[c].firstElementChild;
+ for(const n of [table.rows[r].cells[0],table.rows[0].cells[c],btn])n.classList.add('selected');
+ if(scroll)btn.scrollIntoView({block:'nearest',inline:'nearest'});
+ showMatrixScore();
+}
+function editMatrixCell(btn,tab,stage,pilot){
+ if(matrixSaving)return;
+ selectMatrix(stage,pilot,false);
+ const key=matrixKey(tab,stage,pilot),prior=matrixDraft.get(key);
+ const original=(tab===commonSheet?matrixBook.rows:matrixBook.pairs[tab])[stage][pilot]??null;
+ const input=document.createElement('input');
+ input.id='matrixInput';input.autocomplete='off';
+ input.setAttribute('aria-label',stage+'　'+tab+' ／ '+pilot+'の点数');
+ input.setAttribute('aria-describedby','matrixEditStatus');
+ input.value=matrixValue(tab,stage,pilot)??'';
+ input.placeholder='自動';
+ function preview(entry){
+   if(entry)matrixDraft.set(key,entry);else matrixDraft.delete(key);
+   paintMatrixCell(btn,tab,stage,pilot);showMatrixScore();
+ }
+ input.oninput=()=>{
+   const raw=input.value.normalize('NFKC').trim().replace('−','-');
+   const n=raw===''?null:Number(raw);
+   const valid=n===null||/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)&&Number.isFinite(n);
+   input.setAttribute('aria-invalid',String(!valid));
+   if(!valid){
+     preview(prior);matrixStatus('点数は +5、-2、0 などの数値か空欄にしてください。','error');return;
+   }
+   preview(n===original?null:[tab,stage,pilot,n]);matrixStatus();
+ };
+ input.onkeydown=e=>{
+   if(e.isComposing||!['Escape','Enter'].includes(e.key))return;
+   e.preventDefault();e.stopPropagation();
+   if(e.key==='Escape'){preview(prior);input.removeAttribute('aria-invalid');matrixStatus()}
+   if(input.getAttribute('aria-invalid')!=='true')btn.focus({preventScroll:true});
+ };
+ input.onblur=()=>{
+   input.remove();
+   if(input.getAttribute('aria-invalid')==='true')matrixStatus('数値を読み取れなかったため、このマスを入力前の値に戻しました。','error');
+ };
+ btn.parentElement.append(input);input.focus({preventScroll:true});input.select();
+}
+function drawMatrix(){
+ const table=$('matrixTable'),tab=val('matrixSheet'),common=tab===commonSheet;
+ text('matrixPilotLabel',common?'機体':'相手');
+ text('matrixHint',common?'行はステージ、列は機体です。相手別の点数がないときは、自機と相手の共通点の差を使います。':
+   '行はステージ、列は相手です。有利ならプラス、不利ならマイナス、互角なら0。薄い数字は自動計算です。');
+ table.replaceChildren();
+ const head=table.createTHead().insertRow(),body=table.createTBody();
+ function header(row,label,scope,title=label){
+   const th=document.createElement('th');
+   th.scope=scope;th.textContent=label;th.title=title;row.append(th);
+ }
+ const compact={'ライデン':'ライ','テンパチ':'108','エンジェ':'エン','ストライカー':'ST','バトラー':'BT','コマンダー':'C','サイファー':'サイ'};
+ header(head,common?'ステージ ＼ 機体':'ステージ ＼ 相手','col');
+ for(const name of shortNames)header(head,compact[name]||name,'col',name);
+ for(const {name} of stages){
+   const row=body.insertRow();header(row,name,'row');
+   for(const pilot of shortNames){
+     const btn=document.createElement('button');btn.type='button';
+     paintMatrixCell(btn,tab,name,pilot);
+     btn.onclick=()=>editMatrixCell(btn,tab,name,pilot);
+     row.insertCell().append(btn);
+   }
+ }
+ selectMatrix(val('matrixStage'),val('matrixPilot'));matrixStatus();
+}
+function currentMatrix(){
+ const me=aliases.get(val('me')),foe=aliases.get(val('foe'));
+ const byRival=!!matrixBook.pairs?.[me];
+ $('matrixSheet').value=byRival?me:commonSheet;
+ $('matrixPilot').value=(byRival?foe:me)||shortNames[0];
+ $('matrixStage').value=val('stage')||stages[0].name;
+ $('currentMatrix').disabled=!me&&!val('stage');
+ drawMatrix();
+}
+function receiveMatrix(data,saved=false){
+ $('openMatrix').disabled=false;matrixSaving=false;
+ try{
+   updateMatrix(data);
+ }catch(e){
+   if(saved)matrixStatus(e.message,'error');
+   else{$('matrixStatus').classList.add('invalid');text('matrixStatus',e.message)}
+   return;
+ }
+ matrixBook=data;
+ const count=matrixDraft.size;matrixDraft.clear();
+ if(saved){
+   drawMatrix();
+   const active=val('me')&&val('foe')&&val('stage');
+   const note=!active?'両機とステージが決まると評価に反映します。':
+     override('map')!=null?'現在は手動のステージ補正を優先しています。空欄にすると表の点数を使います。':
+     '現在の対戦　'+gainLabel('ステージ相性',stageOverride(machine('me'),machine('foe'),val('stage'))??
+       Opening.forMatch(machine('me'),machine('foe'),val('stage'),stagePoints).map);
+   matrixStatus(count+'マスを保存しました。'+note,'saved');return;
+ }
+ const select=$('matrixSheet');
+ select.replaceChildren(new Option('共通点',commonSheet));
+ if(Object.keys(data.pairs||{}).length)options(select,shortNames);
+ matrixDialog.showModal();currentMatrix();
+}
+function closeMatrix(){
+ if(matrixSaving||matrixDraft.size&&!confirm('保存していないステージ相性の変更を破棄して閉じますか？'))return;
+ matrixDraft.clear();matrixBook=null;matrixDialog.close();refreshMatrix();
+}
+$('openMatrix').onclick=()=>{
+ if(!bridge)return;
+ matrixGeneration++;$('openMatrix').disabled=true;bridge.postMessage({editMatrix:true});
+};
+$('openMatrixExcel').onclick=()=>bridge?.postMessage({openStageTable:true});
+$('closeMatrix').onclick=closeMatrix;
+matrixDialog.oncancel=e=>{e.preventDefault();closeMatrix()};
+$('matrixSheet').onchange=drawMatrix;
+$('matrixPilot').onchange=$('matrixStage').onchange=()=>selectMatrix(val('matrixStage'),val('matrixPilot'));
+$('currentMatrix').onclick=currentMatrix;
+$('swapMatrix').onclick=()=>{
+ const tab=val('matrixSheet');$('matrixSheet').value=val('matrixPilot');$('matrixPilot').value=tab;drawMatrix();
+};
+$('resetMatrix').onclick=()=>{matrixDraft.clear();drawMatrix()};
+$('saveMatrix').onclick=()=>{
+ if(!bridge||$('saveMatrix').disabled)return;
+ matrixSaving=true;matrixStatus('保存しています…');
+ bridge.postMessage({saveMatrix:{revision:matrixBook.revision,changes:[...matrixDraft.values()]}});
+};
+// Keep edits in the dialog until the host has saved both cells of each pair.
+const diagramDialog=$('diagramDialog'),diagramEdits=new Map();
+let loadedScores=[],diagramRevision='',diagramSaving=false;
 for(const id of ['diagramMe','diagramFoe'])options($(id),Opening.names);
-function selectDiagram(me,foe,scroll=true){
- $('diagramMe').value=me;$('diagramFoe').value=foe;
- const {left,right,match}=Opening.forMatch(me,foe,'');
+function pairKey(a,b){return a<b?a+'|'+b:b+'|'+a}
+function diagramPair(a,b){
+ const edit=diagramEdits.get(pairKey(a,b));
+ if(!edit)return Opening.forMatch(a,b,'');
+ const left=a===edit[0]?edit[2]:100-edit[2];
+ return {left:left/10,right:(100-left)/10,match:2*left-100};
+}
+function diagramStatus(message,state){
+ const n=diagramEdits.size,invalid=$('diagramInput')?.getAttribute('aria-invalid')==='true';
+ $('saveDiagram').disabled=!n||!diagramRevision||diagramSaving||invalid;
+ $('resetDiagram').disabled=!n||diagramSaving;
+ $('closeDiagram').disabled=diagramSaving;
+ $('diagramStatus').dataset.state=state||(n?'dirty':'');
+ text('diagramStatus',message||(!diagramRevision?'閲覧用です。編集には本体で機体相性.csv を読み込んでください。':
+   n?n+'組を変更中。黄色の線が変更箇所です。保存すると実況に反映されます。':
+   '0〜10を小数第1位まで入力できます。評価点 ＝（自機の相性値 − 相手の相性値）× 10'));
+}
+function showDiagramScore(me,foe){
+ const {left,right,match}=diagramPair(me,foe);
  const score=$('diagramScore');
  score.className=match>0?'plus':match<0?'minus':'even';
  score.textContent=left+' 対 '+right+'　'+(match?'自機 '+signedPoints(match):'互角（0点）');
+}
+function selectDiagram(me,foe,scroll=true){
+ $('diagramMe').value=me;$('diagramFoe').value=foe;
+ showDiagramScore(me,foe);
  const table=$('diagramTable'),r=Opening.names.indexOf(me)+1,c=Opening.names.indexOf(foe)+1;
- for(const n of table.querySelectorAll('.selected'))n.classList.remove('selected');
+ for(const n of table.querySelectorAll('.selected,.paired'))n.classList.remove('selected','paired');
  const cell=table.rows[r].cells[c].firstElementChild;
  for(const n of [table.rows[r].cells[0],table.rows[0].cells[c],cell])n.classList.add('selected');
+ if(r!==c)table.rows[c].cells[r].firstElementChild.classList.add('paired');
  if(scroll)cell.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function paintDiagramCell(btn,a,b){
+ const {left,right,match}=diagramPair(a,b);
+ for(const kind of ['plus','minus','even'])btn.classList.remove(kind);
+ btn.classList.add(match>0?'plus':match<0?'minus':'even');
+ btn.classList.toggle('changed',diagramEdits.has(pairKey(a,b)));
+ btn.textContent=a===b?'—':String(left);
+ btn.title=abbreviated(a)+' '+left+' 対 '+right+' '+abbreviated(b)+'　'+signedPoints(match);
+ btn.setAttribute('aria-label',btn.title);
+}
+function editDiagramCell(btn,a,b){
+ selectDiagram(a,b,false);
+ if(a===b||!diagramRevision||diagramSaving)return;
+ const key=pairKey(a,b),prior=diagramEdits.get(key),original=Opening.forMatch(a,b,'');
+ const reverse=$('diagramTable').querySelector('button.paired');
+ const input=document.createElement('input');
+ input.id='diagramInput';input.inputMode='decimal';input.autocomplete='off';
+ input.setAttribute('aria-label',a+' 対 '+b+' の相性値');
+ input.setAttribute('aria-describedby','diagramStatus');
+ input.value=btn.textContent;
+ function preview(edit){
+   if(edit)diagramEdits.set(key,edit);else diagramEdits.delete(key);
+   paintDiagramCell(btn,a,b);paintDiagramCell(reverse,b,a);showDiagramScore(a,b);
+ }
+ input.oninput=()=>{
+   const raw=input.value.normalize('NFKC').trim();
+   const valid=/^(?:10(?:\.0)?|[0-9](?:\.[0-9])?)$/.test(raw);
+   input.setAttribute('aria-invalid',String(!valid));
+   if(!valid){
+     preview(prior);
+     diagramStatus('0〜10の数字を小数第1位まで入力してください。','error');return;
+   }
+   // Work in tenths so that even 9.9 and 0.1 always total exactly 10.
+   const v=Math.round(Number(raw)*10);
+   preview(v===original.left*10&&100-v===original.right*10?null:[a,b,v]);
+   diagramStatus();
+ };
+ input.onkeydown=e=>{
+   if(e.isComposing||!['Escape','Enter'].includes(e.key))return;
+   e.preventDefault();e.stopPropagation();
+   if(e.key==='Escape'){preview(prior);input.removeAttribute('aria-invalid');diagramStatus()}
+   if(input.getAttribute('aria-invalid')!=='true')btn.focus({preventScroll:true});
+ };
+ input.onblur=()=>{
+   input.remove();
+   if(input.getAttribute('aria-invalid')==='true')diagramStatus('入力範囲外のため、この組は入力前の値に戻しました。','error');
+ };
+ btn.parentElement.append(input);
+ input.focus({preventScroll:true});input.select();
 }
 function drawDiagram(){
  const table=$('diagramTable'),names=Opening.names;
@@ -89,18 +343,15 @@ function drawDiagram(){
  for(const a of names){
    const row=body.insertRow();header(row,a,false);
    for(const b of names){
-     const {left,right,match}=Opening.forMatch(a,b,'');
-     const btn=document.createElement('button');
-     btn.type='button';btn.className=match>0?'plus':match<0?'minus':'even';
-     btn.textContent=a===b?'—':String(left);
-     btn.title=abbreviated(a)+' '+left+' 対 '+right+' '+abbreviated(b)+'　'+signedPoints(match);
-     btn.setAttribute('aria-label',btn.title);
-     btn.onclick=()=>selectDiagram(a,b,false);
+     const btn=document.createElement('button');btn.type='button';
+     paintDiagramCell(btn,a,b);
+     btn.onclick=()=>editDiagramCell(btn,a,b);
      row.insertCell().append(btn);
    }
  }
  text('diagramSource',ScoreData.current?'機体相性.csv':'標準設定');
  selectDiagram(val('diagramMe'),val('diagramFoe'));
+ diagramStatus();
 }
 function openDiagram(){
  const known=val('me')&&val('foe');
@@ -111,8 +362,29 @@ function openDiagram(){
  diagramDialog.showModal();
  drawDiagram();
 }
+function closeDiagram(){
+ if(diagramSaving||diagramEdits.size&&!confirm('保存していない変更を破棄して閉じますか？'))return;
+ diagramEdits.clear();diagramDialog.close();
+}
+$('resetDiagram').onclick=()=>{diagramEdits.clear();drawDiagram()};
+$('saveDiagram').onclick=()=>{
+ if(!bridge||$('saveDiagram').disabled)return;
+ diagramSaving=true;diagramStatus('保存しています…');
+ bridge.postMessage({saveDiagram:{revision:diagramRevision,pairs:[...diagramEdits.values()]}});
+};
+function savedDiagram(data){
+ if(!diagramSaving)return;
+ diagramSaving=false;
+ if(data.diagramSaveError){diagramStatus(data.diagramSaveError,'error');return}
+ const n=diagramEdits.size;
+ diagramEdits.clear();
+ const tables=loadedScores.map(t=>t.file==='機体相性.csv'?data.diagramSaved:t);
+ if(useScoreTables(tables,data.diagramRevision))diagramStatus(n+'組を機体相性.csv に保存し、評価に反映しました。','saved');
+ else diagramStatus('保存した相性表を読み込めません。評価基準を再読み込みしてください。','error');
+}
 $('openDiagram').onclick=$('viewDiagram').onclick=openDiagram;
-$('closeDiagram').onclick=()=>diagramDialog.close();
+$('closeDiagram').onclick=closeDiagram;
+diagramDialog.oncancel=e=>{e.preventDefault();closeDiagram()};
 $('diagramMe').onchange=$('diagramFoe').onchange=()=>selectDiagram(val('diagramMe'),val('diagramFoe'));
 $('diagramSwap').onclick=()=>selectDiagram(val('diagramFoe'),val('diagramMe'));
 $('currentPair').onclick=()=>{if(val('me')&&val('foe'))selectDiagram(val('me'),val('foe'))};
@@ -234,8 +506,7 @@ $('profiles').onchange=()=>{
  manual.add('me');manual.add('foe');choose('me',canonical(a));choose('foe',canonical(b));choose('stage',s);
  $('autoStage').checked=false;changedCard();clearReading();load(k);
 };
-// A manual correction changes the participants, not the round or the clock.
-// Wait for consecutive edits to settle and say the corrected card once.
+// Manual edits share one on-screen notice, separate from narration and history.
 function changedCard(){
  const r=roundInfo;
  if(!vid||!playing||r.done||r.replay||r.finish||!(r.started||arena.inBattle||haveBars())){
@@ -244,32 +515,21 @@ function changedCard(){
  delete r.selectedMove;delete r.quickActions;delete r.moveInput;delete r.waitingMove;
  delete r.assessment;delete r.gains;gainEpoch++;Playback.clearSamples();
  camera.told=abbreviated(machine('me'));camera.changed=false;
- r.correctionDue=performance.now()+750;
- delete r.correction;
- if(lastCall?.kind==='correction')lastCall=null;
+ const now=performance.now();
+ if(!(r.noticeFrom<=now&&now<r.noticeUntil))r.noticeFrom=now+2000;
+ r.noticeUntil=now+6000;
 }
-function reportCard(call){
+function cardNotice(){
  const r=roundInfo;
- if(!r.correctionDue&&!r.correction)return call;
- if(!vid||r.done||r.replay||r.finish||['win','last','replay'].includes(call?.kind)){
-   delete r.correctionDue;delete r.correction;return call;
- }
- if(!playing||call?.quickId||call?.kind==='impact'&&t-call.t<1){
-   if(call?.quickId||call?.kind==='impact')delete r.correction;
-   return call;
- }
- if(r.correctionDue&&performance.now()>=r.correctionDue){
-   delete r.correctionDue;
-   const stage=val('stage'),sides=[machine('me'),machine('foe')];
-   const parts=[sides[0]&&'自機は'+sides[0],sides[1]&&'相手は'+sides[1],stage&&'ステージは'+(stageReading[stage]||stage)].filter(Boolean);
-   if(!parts.length)return call;
-   r.correction={kind:'correction',t,msg:['訂正します。'+parts.join('、')+'。',''],stage,sides};
-   r.idleSince=lastChange=t;
- }
- if(!r.correction)return call;
- if(t-r.correction.t<4&&t>=r.correction.t)return r.correction;
- if(call&&call.t<=r.correction.t)call=null;
- delete r.correction;return call;
+ if(!r.noticeUntil||r.done||r.replay||r.finish||!vid)return;
+ const now=performance.now();
+ if(now<r.noticeFrom||now>=r.noticeUntil)return;
+ const en=val('language')==='en';
+ const sides=['me','foe'].map(id=>en?EnglishCast.pilot(machine(id)):machine(id));
+ const stage=val('stage').replaceAll('_',' ');
+ if(!stage&&!sides.some(Boolean))return;
+ return {label:en?'Match updated':'対戦情報を更新',
+   text:[sides.map(n=>n||'？').join(' vs '),stage].filter(Boolean).join(' ／ ')};
 }
 for(const id of ['me','foe'])$(id).onchange=()=>{if(val(id))manual.add(id);else manual.delete(id);changedCard();load(key())};
 // PLAYER stays the upper gauge. The button changes the selected viewpoint
@@ -304,7 +564,7 @@ function swapView(automatic){
  if(old.tally)roundInfo.tally=old.tally.slice().reverse();
  if(automatic){roundInfo.impactBase=life;roundInfo.moveLife=null;Playback.clearSamples()}
  // Keep the same round and clock when the operator corrects the sides.
- for(const k of ['number','start','started','timerMoved','active','full','mark','introduced','dangerCalled','manualNumber','wasDamaged','awaitingStart','readyAt','openingSeconds','openingGuard','previousWinCalled'])roundInfo[k]=old[k];
+ for(const k of ['barIntro','number','start','started','timerMoved','active','full','mark','introduced','dangerCalled','manualNumber','wasDamaged','awaitingStart','readyAt','openingSeconds','openingGuard','previousWinCalled'])roundInfo[k]=old[k];
  if(old.done){
    roundInfo.done=true;
    roundInfo.winner=old.winner==='draw'?'draw':old.winner==='me'?'foe':'me';
@@ -346,6 +606,7 @@ function viewpoint(call){
 function applyFloor(name){
  if(!$('autoStage').checked||name===val('stage'))return;
  clearEdge();
+ roundInfo.deploymentChanged=true;
  $('stage').value=name;
  if(!dirty)load(key());
  else{$('profiles').value='';render()}
@@ -596,9 +857,9 @@ function updateRoundControls(){
  const current=$('roundNumber');
  const title='自動（'+label+'）';
  if(current.options[0].text!==title)current.options[0].text=title;
- for(const option of current.options)option.disabled=+option.value>roundLimit();
- current.value=r.manualNumber?String(r.number):'';
- for(const id of ['autoTime','sec'])$(id).disabled=untimed;
+ for(const option of current.options)setIfChanged(option,'disabled',+option.value>roundLimit());
+ setIfChanged(current,'value',r.manualNumber?String(r.number):'');
+ for(const id of ['autoTime','sec'])setIfChanged($(id),'disabled',untimed);
 }
 $('roundLimit').onchange=()=>{
  if(roundInfo.number>roundLimit())roundInfo.number=roundLimit();
@@ -693,11 +954,16 @@ function clearTime(){autoSec=prior=null;autoAt=0;clockTime=-Infinity}
 // Only the distance band is reliable across compressed frames. Require
 // two consistent reads in video time and keep the last confirmed band on a gap.
 function trackDistance(data){
- const band=PositionPoints.band(Vision.readDistance(data));
+ const hint={};
+ const distance=Vision.readDistance(data,hint);
+ const band=PositionPoints.band(distance,hint);
  if(!band)return;
- const r=roundInfo,prev=r.distanceRead;
- if(prev?.band===band&&t>prev.at&&t-prev.at<=.8)r.distanceBand=band;
- r.distanceRead={at:t,band};
+ const r=roundInfo,prev=r.distanceRead,contact=hint.color==='blue';
+ if(prev?.band===band&&t>prev.at&&t-prev.at<=.8){
+   r.distanceBand=band;
+   r.distanceContact=contact&&prev.contact;
+ }
+ r.distanceRead={at:t,band,contact};
 }
 // Read the score before the replay removes the live gauges. A bar can
 // blink or round to the same length as its opponent. Prefer new win lights
@@ -744,7 +1010,7 @@ function readDecision(data,pair,num,view){
  if(word==='replay'){
    if(!r.replay){
      const count=r.number||1;
-     const heading=scriptLines.pick('replay',t,[count+'本目を取ったのは……',count+'本目、取ったのは……','さあ、'+count+'本目を制したのは……']);
+     const heading=scriptLines.pick('replay',t,[count+'本目を取ったのは……',count+'本目、取ったのは……',count+'本目を制したのは……']);
      r.replay=makeCall(t,heading,'','replay');
      r.reaction=event=null;
    }
@@ -878,13 +1144,14 @@ function evaluate(diff,seconds=null){
  if(deathMatch())seconds=null;
  const items=[];
  const put=(name,p)=>{if(p&&Number.isFinite(p))items.push([name,p])};
- const opening=Opening.forMatch(machine('me'),machine('foe'),val('stage'),stagePoints);
- const custom=stageOverride(machine('me'),machine('foe'),val('stage'));
+ const stage=val('stage');
+ const opening=Opening.forMatch(machine('me'),machine('foe'),stage,stagePoints);
+ const custom=stageOverride(machine('me'),machine('foe'),stage);
  if(custom!==null)opening.map=Opening.round(custom);
  const match=opening.match,map=override('map')??opening.map;
  const manualMatch=override('match')??0,weapon=syncWeapon();
  const matchLabel='機体相性',stageLabel='ステージ';
- $('map').placeholder='自動 '+(opening.map>0?'+':'')+opening.map;
+ setIfChanged($('map'),'placeholder','自動 '+(opening.map>0?'+':'')+opening.map);
  const diagram=opening.known?
    '機体相性　'+sideName(0)+' '+opening.left.toFixed(1)+' 対 '+sideName(1)+' '+opening.right.toFixed(1)+'　'+(match>0?'＋':'')+match+'点':
    '両機を選択すると機体相性を表示します。';
@@ -896,10 +1163,11 @@ function evaluate(diff,seconds=null){
  const {start}=opening;
  put('開幕',start);
  const band=state.distance==null?roundInfo.distanceBand:PositionPoints.band(state.distance);
- const label=PositionPoints.labels[band];
+ const contact=state.distance==null&&band===1&&!!roundInfo.distanceContact;
+ const label=contact?'密着':PositionPoints.labels[band];
  const range=running?PositionPoints.difference(state.me.name,state.foe.name,band,diff):0;
  const inferred=state.distance==null&&!!band;
- $('dist').placeholder=inferred?label:state.distance!=null?String(state.distance):'自動判別待ち';
+ setIfChanged($('dist'),'placeholder',inferred?label:state.distance!=null?String(state.distance):'自動判別待ち');
  put(label,range);
  state.seconds=seconds;
  // A press during a brief HUD dropout still uses this round's last known life.
@@ -936,6 +1204,10 @@ function evaluate(diff,seconds=null){
  for(const item of items)if(item[0]!==matchLabel)item[1]*=scale;
  const raw=live+extra*scale;
  const end=Comeback.evaluate(raw,lead,seconds,battle.sides,roundInfo.peaks);
+ // Take only the time adjustment, before fixed matchup and sustained points.
+ const clockRules=items.reduce((total,[name,points])=>name===fields.sec?total+points:total,0);
+ const timeBonus=!end.final&&seconds>0?Opening.round(end.score-raw+clockRules):0;
+ const lifePoints=lead==null?null:live;
  // Add fixed contributions after life and time adjustments. A confirmed
  // result (including a draw) still owns the gauge.
  if(!end.final&&seconds!==0){
@@ -950,7 +1222,7 @@ function evaluate(diff,seconds=null){
  if(live&&score*live>0&&!end.reason)parts.unshift(live>0?'自機がリード':'相手がリード');
  const reason=end.final?end.reason:parts.join('　');
  put('体力差',live);
- return {score,reason,...battle,opening,match,weapon,map,start,openEffect,range,band,distance:state.distance,items,scale,end};
+ return {score,reason,...battle,opening,match,weapon,stage,map,start,openEffect,range,contact,band,distance:state.distance,items,scale,end,timeBonus,lifePoints};
 }
 // Reuse a line for one occurrence, including a rewind to that occurrence.
 // Different occurrences rotate through the pool without rerolling on each frame.
@@ -1002,14 +1274,14 @@ function makeCall(at,headline,analysis='',kind='play'){
 const isSpread=w=>['mine','urchin','field'].includes(w.key);
 function spreadLine(who,at){
  if(camera.told&&who===sideName(0))return scriptLines.pick('self/spread',at,[
-   '弾をバラまいていく！','どんどん弾をまいていきます','さあ、広く弾を散らします',
+   '弾をバラまいていく！','どんどん弾をまいていきます','広く弾を散らします',
    'ここで弾をバラまきます！','次々と弾をまいていく！','弾を散らしていきます',
    '広い範囲に弾をまいていく！','次々に弾をバラまきます！'
  ]);
  return scriptLines.pick('spread',at,[
    who+'、弾をバラまいていく！',
    who+'、どんどん弾をまいていきます',
-   'さあ、'+who+'が広く弾を散らします',
+   who+'が広く弾を散らします',
    who+'、ここで弾をバラまきます！',
    who+'、次々と弾をまいていく！',
    who+'、弾を散らしていきます',
@@ -1046,9 +1318,9 @@ function describeShot(i,list,at){
  const names=list.map(w=>w.key==='field'?'弾幕':w.label).join('と'),who=sideName(i);
  const spread=list.find(isSpread);
  const line=spread?spreadLine(who,at):i===0&&camera.told?scriptLines.pick('self/launch',at,[
-   'ここで'+names+'！',names+'が出ました！',names+'で仕掛ける！','選んだのは'+names+'！','さあ、'+names+'！'
+   'ここで'+names+'！',names+'が出ました！',names+'で仕掛ける！','選んだのは'+names+'！',names+'！'
  ]):scriptLines.pick('launch',at,[
-   who+'、ここで'+names,who+'の'+names+'が出た！',who+'が'+names+'で仕掛ける',who+'が選んだのは'+names+'！','さあ、'+who+'の'+names+'！'
+   who+'、ここで'+names,who+'の'+names+'が出た！',who+'が'+names+'で仕掛ける',who+'が選んだのは'+names+'！',who+'の'+names+'！'
  ]);
  const alternatives={
   orb:['紫の大玉を避けた先にも注意が必要です。','大玉が残っています。どちら側から回り込むか。'],
@@ -1280,7 +1552,7 @@ function boostCall(i,name){
  const list=[
    ['ハイパー化！','黄色く光っています。ここからの一撃に注目です。'],
    ['ここでハイパー化！','強化をどう生かすか。'],
-   ['ハイパーに入った！','さあ、ここから何を選ぶか。']
+   ['ハイパーに入った！','ここから何を選ぶか。']
  ];
  const [line,note]=scriptLines.pick('boost/'+label,t,list);
  return makeCall(t,who+line,note,'change');
@@ -1384,7 +1656,107 @@ function briefingCall(battle){
  arena.brief={signature,call,vid,stage,me,foe};
  return call;
 }
+// Load only complete, validated sets. A failed reload keeps the last working set.
+const SituationLines=(()=>{
+ const fallback=new Map([
+   ['物量','ぶつりょう'],['間に合うか','まにあうか'],['差が縮まります','さがちぢまります'],
+   ['縮まります','ちぢまります'],['差が縮みます','さがちぢみます'],['差が縮まりました','さがちぢまりました'],
+   ['差は縮まりました','さはちぢまりました'],['リードを守る番です','リードをまもるばんです']
+ ]);
+ function substitutions(map){
+   if(!map.size)return s=>s;
+   // Longest literal match wins. Don't execute CSV content or replace a replacement.
+   const keys=[...map.keys()].sort((a,b)=>b.length-a.length);
+   const regex=new RegExp(keys.map(k=>k.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|'),'gu');
+   return line=>line.replace(regex,key=>map.get(key));
+ }
+ let pools=new Map(),caption=s=>s,voice=substitutions(fallback);
+ const status=(s,error=false)=>{
+   $('commentaryStatus').dataset.error=String(error);text('commentaryStatus',s);
+ };
+ function fail(s){status(s+'　これまでの設定を使います。',true)}
+ function load(tables){
+   const next=new Map(),display=new Map(),readings=new Map(),seen=new Set();
+   const sheetNames=new Set([...machines,'距離別','言い換え']);
+   function setRule(map,key,value){
+     map.set(key,value);
+     const plain=commentaryText(key);
+     if(plain!==key&&!map.has(plain))map.set(plain,commentaryText(value));
+   }
+   function pool(key,value,bad){
+     if(!value)return;
+     const lines=value.split(/[｜|]/).map(s=>s.trim()).filter(Boolean);
+     if(!lines.length)bad('候補を入力してください。');
+     next.set(key,lines);
+   }
+   try{
+     for(const {file,rows} of tables){
+       const sheet=file.replace(/^状況説明\//,'').replace(/\.csv$/,'');
+       if(!sheetNames.delete(sheet))throw Error('状況説明のファイル名を確認してください。');
+       for(const {line,values} of rows){
+         const bad=reason=>{throw Error(sheet+'.csv '+line+'行目　'+reason)};
+         const words=sheet==='言い換え',byRange=sheet==='距離別';
+         const key=values[words?1:0];
+         if(!key)bad(words?'元の表現を入力してください。':'先頭の列を確認してください。');
+         const id=sheet+'/'+key;
+         if(seen.has(id))bad('「'+key+'」が重複しています。');
+         seen.add(id);
+         if(words){
+           const shown=values[2]||key;
+           if(shown!==key)setRule(display,key,shown);
+           if(values[3])setRule(readings,shown,values[3]);
+         }else if(byRange){
+           if(key!=='共通'&&!machines.includes(key))bad('機体名を確認してください。');
+           for(let band=1;band<=4;band++)pool(id+'/'+band,values[band],bad);
+         }else{
+           if(key!=='全ステージ'&&!stages.some(s=>s.name===key))bad('ステージ名を確認してください。');
+           pool(id,values[1],bad);
+         }
+       }
+     }
+     if(sheetNames.size)throw Error('状況説明のCSVが不足しています。');
+     const nextCaption=substitutions(display),nextVoice=substitutions(readings);
+     pools=next;caption=nextCaption;voice=nextVoice;
+     delete roundInfo.rangeCue;
+     status('読込済み　開幕・距離 '+pools.size+'マス ／ 字幕 '+display.size+'件 ／ 読み方 '+readings.size+'件');
+     return true;
+   }catch(e){fail(e.message);return false}
+ }
+ function pick(keys,at){
+   const key=keys.find(k=>pools.has(k));
+   return key?scriptLines.pick('csv/'+key,at,pools.get(key)):'';
+ }
+ function opening(at){
+   const me=val('me');
+   return pick([me+'/'+val('stage'),me+'/全ステージ'],at);
+ }
+ function distance(battle,near=false){
+   const r=roundInfo,band=near?1:battle.band,me=val('me');
+   if(!playing||!vid||!me||!band||!r.started||!r.timerMoved||r.awaitingStart||r.replay||r.done||r.pendingEnd||
+      r.reaction||battle.end.final||val('language')!=='ja')return '';
+   if(!near&&battle.distance==null&&!(r.distanceRead?.band===band&&t-r.distanceRead.at<=.8))return '';
+   const id=me+'/'+band;
+   if(r.rangeCue!==id){r.rangeCue=id;r.rangeSince=t;r.rangeAnnounced=false}
+   if(r.rangeAnnounced||t-(r.rangeAt??-Infinity)<8||!near&&t-r.rangeSince<1)return '';
+   const note=pick(['距離別/'+id,'距離別/共通/'+band],t);
+   if(note){r.rangeAt=t;r.rangeAnnounced=true}
+   return note;
+ }
+ return {load,fail,opening,distance,display:s=>caption(s),pronounce:s=>voice(s)};
+})();
+const commentaryEditor=setupCommentaryEditor(bridge,SituationLines.load);
+$('openCommentary').onclick=()=>bridge?.postMessage({openCommentary:true});
+$('refreshCommentary').onclick=()=>{
+ if(bridge)bridge.postMessage({readCommentary:true});
+ else SituationLines.fail('VootLive.exe から開いてください。');
+};
 function introduce(at,round,winner,battle){
+ const call=standardIntro(at,round,winner,battle);
+ const note=SituationLines.opening(at);
+ if(note)call.msg[1]=note;
+ return call;
+}
+function standardIntro(at,round,winner,battle){
  const me=sideName(0),foe=sideName(1);
  if(round===2){
    if(roundInfo.previousWinCalled||roundInfo.openingGuard)winner='unknown';
@@ -1392,19 +1764,19 @@ function introduce(at,round,winner,battle){
      me:['一本目を先取。このまま二本連取を狙います。','一本先取しています。'+foe+'はどう攻めるか。','先手を取りました。次も続けるか。'],
      foe:[foe+'が先取。ここで取り返したい。','先に一本取られました。'+foe+'にどう仕掛けるか。','ここを取りたい。先取した'+foe+'を捉えられるか。'],
      draw:['一本目は引き分け。今度はどちらが仕掛けるか。','最初の一本は決着がつかず。次はどう動くか。','前のラウンドは互角。先に取るのはどちらか。'],
-     unknown:['今度はどちらが先に仕掛けるか。','最初の間合いに注目です。','さあ、開幕の選択は？']
+     unknown:['今度はどちらが先に仕掛けるか。','最初の間合いに注目です。','開幕の選択は？']
    };
    return makeCall(at,'第2ラウンド',scriptLines.pick('round2/'+winner,at,scripts[winner]||scripts.unknown),'round');
  }
  if(round>=3)return makeCall(at,'第'+round+'ラウンド',scriptLines.pick('later-round',at,[
-   '次の一本をめぐる攻防、開幕の一手に注目です。','さあ、開幕の選択は？','開幕、どの手を選ぶか？','さあ、最初の一手は？'
+   '次の一本をめぐる攻防、開幕の一手に注目です。','開幕の選択は？','開幕、どの手を選ぶか？','最初の一手は？'
  ]),'round');
  const stage=stageReading[val('stage')]||val('stage');
  const prev=arena.brief;
  const announced=prev?.vid===vid&&t>=prev.call.t&&t-arena.cardAt<12;
  const sameStage=announced&&prev.stage===stage;
  const samePair=announced&&prev.me===machine('me')&&prev.foe===machine('foe');
- const start=scriptLines.pick('round-start',at,['注目の開幕。','さあ、始まります！','最初の一手に注目！','さあ、開幕の選択は？','開幕、どの手を選ぶか？','さあ、最初の一手は？','さあ、どちらが先に動くか！','開幕の攻防です！']);
+ const start=scriptLines.pick('round-start',at,['注目の開幕。','始まります！','最初の一手に注目！','開幕の選択は？','開幕、どの手を選ぶか？','最初の一手は？','どちらが先に動くか！','開幕の攻防です！']);
  const title=[start,sameStage?'':stage,samePair?'':me+' 対 '+foe].filter(Boolean).join('　');
  return makeCall(at,title,samePair&&sameStage&&prev.call.msg[1]?'':matchNote(at,battle),'round');
 }
@@ -1552,18 +1924,19 @@ function newMatch(keepTiming=false){
  clearAction();
 }
 function beginRound(number,winner,at=t,pair=null,num=null,fromReady=false){
+ const barIntro=number===1&&roundInfo.number<=1&&!roundInfo.active&&!roundInfo.done&&!roundInfo.timerMoved?roundInfo.barIntro:undefined;
  const previousWinCalled=!!roundInfo.resultCall;
  const openingGuard=fromReady||previousWinCalled||!!roundInfo.replay||roundInfo.started&&number!==roundInfo.number;
  if(openingGuard)SpeechOutput.clearPending(true);
  gainEpoch++;
  if(fromReady||number>1||roundInfo.done||roundInfo.started||roundInfo.finish)clearRoundReadings(pair,num);
  clearAction(number===1&&lastCall?.kind==='briefing'&&t-lastCall.t<3);
- roundInfo={number,start:at,started:true,done:false,winner,previousWinCalled,openingGuard,active:false,validEnd:0,full:!!life?.every(v=>v===100)};
+ roundInfo={number,barIntro,start:at,started:true,done:false,winner,previousWinCalled,openingGuard,active:false,validEnd:0,full:!!life?.every(v=>v===100)};
 }
 // An operator can confirm a visible last miss when the camera obscures
 // the end of a move. The correction only affects the current round.
 window.addEventListener('keydown',e=>{
- if(!e.altKey||e.ctrlKey||e.metaKey||e.code!=='KeyM'||e.repeat||!vid||$('library').open||$('mapDialog').open||diagramDialog.open)return;
+ if(!e.altKey||e.ctrlKey||e.metaKey||e.code!=='KeyM'||e.repeat||!vid||$('library').open||$('mapDialog').open||$('commentaryDialog').open||diagramDialog.open||matrixDialog.open)return;
  const r=roundInfo;
  if(r.manualMiss!=null){
    r.manualMiss=null;r.finish=null;r.missAnnounced=false;lastCall=null;SpeechOutput.stop();
@@ -1868,27 +2241,74 @@ const quickMoves={
 // Deployment is observable before the result. Keep the move's normal
 // attack / defence / barrage type for an optional later outcome.
 const isLaunchMove=(type,label)=>!!Battle.launchRule(type,label);
+const defaultMoveDuration=4;
+let moveTable=null,moveRevision='',durationSaving=false;
+const durationDraft=new Map();
+const deploymentDef=(type,label)=>moveTable?.get(type)?.get(label)??moveTable?.get('共通')?.get(label);
+const durationFor=(type,label)=>deploymentDef(type,label)?.seconds??defaultMoveDuration;
+function durationStatus(message,error=false){
+ const invalid=$('launchScores').querySelector('input[aria-invalid="true"]');
+ $('durationStatus').dataset.error=String(!!invalid||error);
+ text('durationStatus',invalid?'秒数は0より大きい数字か空欄にしてください。':message||
+   (durationDraft.size?durationDraft.size+'件を変更中。次の発動から適用します。':moveRevision?'空欄は4秒。左右の同じ技に共通です。':'編集には攻撃.csv を読み込んでください。'));
+ $('saveDurations').disabled=!!invalid||!durationDraft.size||!moveRevision||durationSaving;
+ $('undoDurations').disabled=durationSaving||(!durationDraft.size&&!invalid);
+ $('refreshMoves').disabled=durationSaving;
+}
 function drawLaunchScores(){
-$('launchScores').querySelector('tbody').replaceChildren();
-for(const [type,points] of Object.entries(Battle.launchPoints)){
- const row=$('launchScores').querySelector('tbody').insertRow();
- row.insertCell().textContent=abbreviated(type);
- const cell=row.insertCell(),groups=new Map();
- for(const [name,rule] of Object.entries(points)){
-   if(typeof rule!=='number'){
-     const text=document.createElement('div');
-     const title=document.createElement('b');title.textContent=name;
-     text.append(title,document.createElement('br'),rule.text+'。');cell.append(text);
-     continue;
+ const body=$('launchScores').querySelector('tbody');
+ body.replaceChildren();
+ const listed=new Set();
+ for(const [type,points] of Object.entries(Battle.launchPoints)){
+   const entries=Object.entries(points).filter(([name])=>!moveTable||deploymentDef(type,name));
+   if(!entries.length)continue;
+   let cell;
+   for(const [name,rule] of entries){
+     const def=deploymentDef(type,name);
+     const shared=moveTable?.get('共通')?.has(name);
+     const owner=shared?'共通':abbreviated(type);
+     if(shared&&listed.has(def.index))continue;
+     if(def)listed.add(def.index);
+     if(!cell||cell.dataset.owner!==owner){
+       const row=body.insertRow();row.insertCell().textContent=owner;
+       cell=row.insertCell();cell.dataset.owner=owner;
+     }
+     const line=document.createElement('div');line.className='durationLine';
+     const label=document.createElement('span'),badge=document.createElement('b'),input=document.createElement('input');
+     label.textContent=name;
+     badge.textContent=typeof rule==='number'?'＋'+rule+'点':'条件付';
+     input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder=String(defaultMoveDuration);
+     input.disabled=!def||!moveRevision||durationSaving;
+     input.setAttribute('aria-label',owner+' '+name+'の持続秒数');
+     input.title='持続秒数（空欄は4秒）';
+     const initial=def?.seconds??null;
+     input.value=(def&&durationDraft.has(def.index)?durationDraft.get(def.index):initial)??'';
+     input.classList.toggle('changed',!!def&&durationDraft.has(def.index));
+     input.onfocus=()=>input.select();
+     input.oninput=e=>{
+       e.stopPropagation();
+       const raw=input.value.normalize('NFKC').trim(),n=raw===''?null:Number(raw);
+       const valid=n===null||/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)&&Number.isFinite(n)&&n>0;
+       input.setAttribute('aria-invalid',String(!valid));
+       if(valid&&n!==initial)durationDraft.set(def.index,n);else durationDraft.delete(def.index);
+       input.classList.toggle('changed',valid&&n!==initial);durationStatus();
+     };
+     line.append(label,badge,input);cell.append(line);
+     if(typeof rule!=='number'){
+       const detail=document.createElement('small');detail.textContent=rule.text+'。';cell.append(detail);
+     }
    }
-   if(!groups.has(rule)){
-     const group=document.createElement('div'),badge=document.createElement('b');
-     badge.textContent='＋'+rule+'点';group.append(badge);cell.append(group);groups.set(rule,group);
-   }
-   const label=document.createElement('span');label.textContent=name;groups.get(rule).append(label);
  }
+ durationStatus();
 }
-}
+$('undoDurations').onclick=()=>{durationDraft.clear();drawLaunchScores()};
+$('saveDurations').onclick=()=>{
+ if(!bridge||$('saveDurations').disabled)return;
+ durationSaving=true;
+ for(const input of $('launchScores').querySelectorAll('input'))input.disabled=true;
+ durationStatus('保存しています…');
+ bridge.postMessage({saveDurations:{revision:moveRevision,changes:[...durationDraft]}});
+};
 drawLaunchScores();
 $('showLaunchPoints').onclick=()=>{
  $('launchScores').hidden=!$('launchScores').hidden;
@@ -1901,17 +2321,16 @@ const commonMoves=['前ビ','前スラ','斜めスラ','近接'];
 const defaultMoveNames=[...new Set([...commonMoves,...Object.values(quickMoves).flat(),'レーザー','ハウス','🍈'])];
 let namedMoves=defaultMoveNames;
 // All rows must validate before replacing the currently usable button set.
-let moveTable=null;
 const moveStatus=(msg,ok=false)=>{
  const box=$('moveStatus');
  box.textContent=msg+(ok?'':moveTable?'　前の内容を使います。':'　標準の内容を使います。');
  box.dataset.error=String(!ok);
 };
-function useMoveRows(rows,sustainColumn=rows?.some(r=>r.values.length===9)){
+function useMoveRows(rows,sustainColumn=rows?.some(r=>r.values.length>=9),revision='',saved=false){
  const table=new Map(['共通',...machines].map(m=>[m,new Map()]));
  const launch=Object.create(null);
  if(!rows?.length)return moveStatus('攻撃.csv が空です。');
- for(const {line,values} of rows){
+ for(const [index,{line,values}] of rows.entries()){
    const [machine,label,reading='',type='',en='',hit='',miss='',ready='',sustain='']=values.map(s=>s.trim());
    const group=table.get(machine);
    const bad=reason=>moveStatus('攻撃.csv '+line+'行目　'+reason);
@@ -1932,14 +2351,18 @@ function useMoveRows(rows,sustainColumn=rows?.some(r=>r.values.length===9)){
        (launch[target]??=Object.create(null))[label]=rule;
      }
    }
-   group.set(label,{label,reading,type:type||'攻撃',en,hit,miss,ready});
+   const raw=values[sustainColumn?9:8]?.trim()||'';
+   const seconds=raw?Number(raw):null;
+   if(raw&&(!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)||!Number.isFinite(seconds)||seconds<=0))
+     return bad('持続秒数は0より大きな数値か空欄にしてください。');
+   group.set(label,{label,reading,type:type||'攻撃',en,hit,miss,ready,index,seconds});
  }
- moveTable=table;
+ moveTable=table;moveRevision=revision;durationDraft.clear();
  Battle.setLaunchPoints(sustainColumn?launch:null);
  drawLaunchScores();
  namedMoves=[...new Set([...defaultMoveNames,...rows.map(r=>r.values[1].trim())])];
  for(const id of ['techMe','techFoe'])delete $(id).dataset.machine;
- delete roundInfo.selectedMove;
+ if(!saved)delete roundInfo.selectedMove;
  for(const [i,actions] of (roundInfo.quickActions??[]).entries()){
    if(!actions)continue;
    const type=seriesName(machine(i?'foe':'me'));
@@ -1965,6 +2388,7 @@ function moveSet(type){
  return moveTable?[...moveTable.get('共通').keys(),...moveTable.get(type)?.keys()||[]]:[...commonMoves,...(quickMoves[type]||[])];
 }
 function reloadMoves(){
+ if((durationDraft.size||$('launchScores').querySelector('input[aria-invalid="true"]'))&&!confirm('保存していない秒数の変更を破棄して再読み込みしますか？'))return;
  if(bridge)bridge.postMessage({readMoves:true});
  else moveStatus('VootLive.exe から開くと、攻撃.csv を読み込めます。');
 }
@@ -1978,9 +2402,11 @@ function reportScoreError(message){
  $('scoreStatus').dataset.error='true';
  text('scoreStatus',message+(ScoreData.current?' 前の評価基準を使います。':' 標準の評価基準を使います。'));
 }
-function useScoreTables(tables){
+function useScoreTables(tables,revision=''){
+ if(diagramEdits.size||diagramSaving)return;
  try{ScoreData.install(tables)}
  catch(e){reportScoreError(e.message);return}
+ loadedScores=tables;diagramRevision=revision;
  $('scoreStatus').dataset.error='false';
  text('scoreStatus','機体相性・機体評価・状況評価を読み込みました。');
  roundInfo.deploymentChanged=true;
@@ -1988,6 +2414,7 @@ function useScoreTables(tables){
  drawLaunchScores();
  if($('diagramDialog').open)drawDiagram();
  render();
+ return true;
 }
 // Suppress names before a shot can be linked to a later impact or a recap.
 // Still score the original facts and keep generic range / HIT reactions.
@@ -2013,15 +2440,16 @@ $('autoTech').addEventListener('input',()=>{
    if(r.reaction?.detail?.msg.some(mentionsMove))delete r.reaction.detail;
  }
 });
-// Each button press reports a single moment. Its score lasts for the
-// same four video seconds as the callout; playback time freezes on pause.
-const moveDuration=4;
+// All lifetimes use video time, so pausing playback also pauses the effect.
+let launchTicket=0;
 function recentMoves(i,outcome){
  const actions=roundInfo.quickActions?.[i],names=[];
  if(!actions)return names;
  for(const [label,action] of actions){
-   if(t<action.at||t-action.at>=moveDuration){
+   if(t<action.at||t>=action.at+(action.duration??defaultMoveDuration)){
      actions.delete(label);roundInfo.movesExpired=true;
+     const choice=roundInfo.selectedMove;
+     if(choice?.launched&&choice.i===i&&choice.label===label)delete roundInfo.selectedMove;
      if(action.deployed)roundInfo.deploymentChanged=true;
    }else if(action.outcome===outcome)names.push(label);
  }
@@ -2052,7 +2480,7 @@ function showMoveSelection(){
  if(caption.textContent!==title)caption.textContent=title;
  if(choice)caption.dataset.side=choice.i;
  else delete caption.dataset.side;
- for(const btn of outcomeButtons)btn.disabled=!canReportMove()||!!btn.dataset.outcome&&!choice;
+ for(const btn of outcomeButtons)setIfChanged(btn,'disabled',!canReportMove()||!!btn.dataset.outcome&&!choice);
  for(const btn of $('techList').querySelectorAll('.techButton')){
    const pressed=!!choice&&Number(btn.dataset.side)===choice.i&&btn.value===choice.label;
    if(btn.getAttribute('aria-pressed')!==String(pressed))btn.setAttribute('aria-pressed',String(pressed));
@@ -2078,7 +2506,7 @@ function updateTechButtons(i,name){
        button.classList.add('launchMove');
        const rule=Battle.launchRule(type,label);
        const help=typeof rule==='number'?'基本＋'+rule+'点':rule.text;
-       button.title='持続　'+label+'（4秒）　'+help+'。押すとすぐに解説。再度押すと取り消し';
+       button.title='持続　'+label+'（'+durationFor(type,label)+'秒）　'+help+'。押すとすぐに解説。再度押すと取り消し';
        button.setAttribute('aria-description',button.title);
      }
      for(const part of Object.hasOwn(moveLabels,label)?moveLabels[label]:[label]){
@@ -2088,7 +2516,7 @@ function updateTechButtons(i,name){
      holder.append(button);
    }
  }
- for(const button of holder.children)button.disabled=!canReportMove();
+ for(const button of holder.children)setIfChanged(button,'disabled',!canReportMove());
 }
 // Use stable video readings, including hits smaller than the automatic
 // commentator's three-point threshold. Keep an independent record per target.
@@ -2141,10 +2569,10 @@ const moveWords={
  activateMiss:['#、間に合わず。','#、ここは不発です。','#、うまくいきません。','ここは#が間に合いません。','#を狙いましたが、決まらず。','#、ここは決まらず。','ここで#、しかし不発。','#、ここは決まりません。'],
  hit:['#がヒット！','入った！　#！','ここで#を当てた！','#、命中です！','捉えました、#！','決まったぁ、#！','#が入りました！','#を通しました。'],
  miss:['#、ここは外れた！','#は当たりません！','#は届かず。','ここで#！　これは外れます。','#、捉えきれない！','#を狙った、入らない！','惜しい、#は外れた！','#！　ここはダメージなし。'],
- seen:['#！','ここで#！','さあ、#です！','#で仕掛けた！','選んだのは#！','#が出ました！','ここは#を選択！','出したのは#です！'],
- ready:['#、狙っているぞ。','ここは#を狙っています。','さあ、#を狙っているか。'],
- activate:['#！','ここで#！','さあ、#です！','来ました、#！','ここは#！','このタイミングで#！','#です。ここからです！','ここで#を使います。'],
- defense:['ハウスでしのいでぇ！','ここはハウスでしのぎます！','さあ、守りのハウス！','ハウスを使ってしのぐ！','ここでハウス、守りを固めた！','ハウスで守っていく！','守りに使った、ハウス！','ハウスでしのぐぅ！']
+ seen:['#！','ここで#！','#です！','#で仕掛けた！','選んだのは#！','#が出ました！','ここは#を選択！','出したのは#です！'],
+ ready:['#、狙っているぞ。','ここは#を狙っています。','#を狙っているか。'],
+ activate:['#！','ここで#！','#です！','来ました、#！','ここは#！','このタイミングで#！','#です。ここからです！','ここで#を使います。'],
+ defense:['ハウスでしのいでぇ！','ここはハウスでしのぎます！','守りのハウス！','ハウスを使ってしのぐ！','ここでハウス、守りを固めた！','ハウスで守っていく！','守りに使った、ハウス！','ハウスでしのぐぅ！']
 };
 const moveNotes={
  defenseMiss:['次の一発にも気をつけたいですね。','ここからどうしのぐか。','立て直す時間が欲しいところです。','いったん距離を取り直せるか。','ここは慌てずにいきたい。','続けて来る弾にも注意です。','どちらへ動くか見たいですね。','このあと位置を変えられるか。'],
@@ -2166,8 +2594,8 @@ function checkedCall(i,label,outcome){
  if(outcome==='launch'){
    const move=houseModes.includes(label)?'ハウス':label;
    const phrases=moveKind(i,label)==='強化'?
-     ['ここで#です。','#を選びました。','さあ、#です。','ここで#に入りました。','#で仕掛けます。','ここは#を選択。','#を使ってきました。','ここで#を使います。']:
-     ['#を出しました。','ここで#です。','#を出していきます。','ここは#を選択。','さあ、#を出しました。','#が出ました。','ここで#を使います。','#を出してきました。'];
+     ['ここで#です。','#を選びました。','#です。','ここで#に入りました。','#で仕掛けます。','ここは#を選択。','#を使ってきました。','ここで#を使います。']:
+     ['#を出しました。','ここで#です。','#を出していきます。','ここは#を選択。','#を出しました。','#が出ました。','ここで#を使います。','#を出してきました。'];
    const variant=scriptLines.next('launch/'+i+'/'+label,phrases.length);
    return {t,msg:[who+phrases[variant].replace('#',()=>move),''],kind:'special',emotion:'launch',variant,reading:moveDef(i,label)?.reading};
  }
@@ -2183,7 +2611,7 @@ function checkedCall(i,label,outcome){
  let notes=moveNotes[mode];
  if(spread&&mode!=='ready'){
    const stem=['#！　弾をバラまいていく！','#でどんどん弾をまく！','ここで#、広く弾を散らす！','#だ！　次々と弾をまきます！',
-     '#の弾をバラまきます！','さあ、#で弾を展開！','#！　弾を広げていく！','弾を散らします、#！'][index];
+     '#の弾をバラまきます！','#で弾を展開！','#！　弾を広げていく！','弾を散らします、#！'][index];
    const tail=mode==='hit'?['ヒット！','当たった！','捉えた！','入った！','命中！','ヒットです！','当てた！','通りました！']:
      mode==='miss'?['外れた！','当たらず！','届かない！','これは外れます！','当たりません！','捉えきれない！','入らない！','ここは外れた！']:null;
    line=stem.replace('#',()=>label)+(tail?'　'+tail[index]:'');
@@ -2204,9 +2632,9 @@ $('techList').addEventListener('click',e=>{
  const input=e.target.closest('button[data-side]');
  if(!input||input.disabled||!canReportMove())return;
  const i=Number(input.dataset.side),label=input.value,old=roundInfo.selectedMove;
- const cancel=old?.i===i&&old.label===label;
- const launched=isLaunchMove(seriesName(machine(i?'foe':'me')),label);
- roundInfo.selectedMove=cancel?null:{i,label,launched,at:t};
+ const type=seriesName(machine(i?'foe':'me')),launched=isLaunchMove(type,label);
+ const cancel=old?.i===i&&old.label===label&&(!old.launched||t>=old.at&&t<old.at+old.duration);
+ roundInfo.selectedMove=cancel?null:{i,label,launched,at:t,duration:durationFor(type,label)};
  if(launched&&cancel){
    recordMove(i,label,'cancel');
    render();
@@ -2218,9 +2646,13 @@ $('techList').addEventListener('click',e=>{
 });
 function recordMove(i,label,outcome,selectedAt=t){
  const r=roundInfo;
- const deployed=isLaunchMove(seriesName(machine(i?'foe':'me')),label);
+ const type=seriesName(machine(i?'foe':'me')),deployed=isLaunchMove(type,label);
  if(deployed)r.deploymentChanged=true;
  const actions=(r.quickActions??=[new Map(),new Map()])[i];
+ const ticket=deployed&&outcome==='launch'?++launchTicket:actions.get(label)?.ticket;
+ // Keep the duration from the original press through a later HIT or settings change.
+ const duration=outcome==='launch'?durationFor(type,label):
+   outcome==='hit'&&deployed?actions.get(label)?.duration??durationFor(type,label):defaultMoveDuration;
  if(r.gains)r.gains.correcting=i;
  if(outcome==='cancel'){
    if(actions.get(label)?.outcome==='launch')actions.delete(label);
@@ -2235,7 +2667,7 @@ function recordMove(i,label,outcome,selectedAt=t){
  if(houseModes.includes(label)&&outcome!=='ready')for(const name of houseModes)actions.delete(name);
  actions.delete(label);
  const at=deployed&&outcome==='hit'?selectedAt:t;
- if(outcome!=='miss')actions.set(label,{at,outcome,deployed});
+ if(outcome!=='miss')actions.set(label,{at,outcome,deployed,ticket,duration});
 }
 function reportMove({i,label,at},outcome){
  delete roundInfo.selectedMove;
@@ -2308,9 +2740,10 @@ function readFeature(battle,launches){
  const near=frame||battle.band===1&&(battle.distance!=null||t-(r.distanceRead?.at??-Infinity)<.9)||
     battle.sides.some(s=>s.inMelee===true);
  if(near&&!r.near&&t-(r.closeCall??-Infinity)>5){
-   const words=['近接間合いに入りました！','ここで近接間合い！','さあ、近接間合い！','お互い近接間合いです。',
+   const words=battle.contact?['両者、密着です。','ここで密着しました。','密着する距離まで詰めました。']:
+     ['近接間合いに入りました！','ここで近接間合い！','近接間合い！','お互い近接間合いです。',
      '近接間合いまで詰まりました！','ここは近接間合いです。','両者、近接間合い！','今、近接間合いに入っています。'];
-   call??=makeCall(t,scriptLines.pick('melee-range',t,words),'','near');
+   call??=makeCall(t,scriptLines.pick(battle.contact?'contact-range':'melee-range',t,words),'','near');
    r.closeCall=t;
  }
  r.near=near;
@@ -2466,6 +2899,7 @@ function commentaryFor(battle,cue){
  }
  primary=actionPriority(primary,feature);
  if(!cue&&!mark&&(!primary||['shot','play'].includes(primary.kind)))primary=dangerCall(battle)||primary;
+ if(primary?.kind==='near'&&!primary.msg[1])primary.msg[1]=SituationLines.distance(battle,true);
  if(primary){
    lastCall=primary;
    if(primary.kind!=='clock')lastChange=t;
@@ -2473,7 +2907,9 @@ function commentaryFor(battle,cue){
  timeCheck(!!primary||!!mark||!!battle.end.final,battle);
  const idlePlaying=lastCall?.idle&&t-lastCall.t<4;
  if(!cue&&!mark&&(!lastCall||idlePlaying||t-lastCall.t>=4)){
-   lastCall=battle.end.final?null:quietCall(battle)??(idlePlaying?lastCall:idleTimeCall(battle));
+   const note=!battle.end.final&&!idlePlaying?SituationLines.distance(battle):'';
+   lastCall=battle.end.final?null:note?{kind:'range',t,msg:['',note]}:
+     quietCall(battle)??(idlePlaying?lastCall:idleTimeCall(battle));
  }
  if(lastCall){
    r.idleSince=lastCall.t;
@@ -2533,12 +2969,12 @@ function speak(out,call){
  if(!out.headline&&!out.analysis||id===spoken||call.kind==='win'&&roundInfo.spokenWin)return;
  spoken=id;
  if(call.kind==='win')roundInfo.spokenWin=true;
- const priority=call.kind==='win'?3:call.quickId||call.kind==='correction'?2:1;
+ const priority=call.kind==='win'?3:call.quickId?2:1;
  if(val('language')==='en'){SpeechOutput.say(out.headline,out.analysis,false,priority);return}
  const reading=phrase=>phrase.replaceAll('技名','わざめい').replaceAll('1P','ワンピー').replaceAll('2P','ツーピー').replaceAll('🍈','メロン').replaceAll('エビ燕','エビつばめ').replaceAll('前ビ','まえビ').replaceAll('前スラ','まえスラ').replaceAll('斜めスラ','ななめスラ').replaceAll('空前ボム','くうまえボム').replaceAll('CW','シーダブリュー').replaceAll('RW','アールダブリュー').replaceAll('SLC','エスエルシー').replaceAll('S核','エスかく').replaceAll('CD特攻','シーディーとっこう').replaceAll('ABO','エービーオー').replaceAll('1本','いっぽん').replaceAll('一本','いっぽん').replaceAll('二本','にほん').replaceAll('三本','さんぼん').replaceAll('四本','よんほん').replaceAll('五本','ごほん').replaceAll('六本','ろっぽん').replaceAll('七本','ななほん').replaceAll('八本','はっぽん').replaceAll('九本','きゅうほん');
  const pronounce=line=>{
-   // Keep the kanji on screen. Some voices read 番 as つがい in this phrase.
-   const spokenLine=line.replaceAll('リードを守る番です','リードをまもるばんです');
+   // Apply pronunciation overrides only to the Japanese speech, never to captions.
+   const spokenLine=SituationLines.pronounce(line);
    return call.tech&&call.reading?spokenLine.split(call.tech.label).map(reading).join(call.reading):reading(spokenLine);
  };
  SpeechOutput.say(pronounce(out.headline),pronounce(out.analysis),false,priority);
@@ -2582,20 +3018,13 @@ const caption=(()=>{
    text('expandVideo',wide?'設定を表示':'映像を拡大');
    if(editing)edit(false,false,false);
  };
- const merge=$('mergeBar');
- merge.checked=layout.merge===true;
- merge.onchange=()=>{
-   layout.merge=merge.checked;
-   save();
- };
  function save(){
    localStorage.setItem(storage,JSON.stringify(pos));
    localStorage.setItem(settings,JSON.stringify(layout));
    render();
  }
  function hint(){
-   $('mergeOption').hidden=layout.mode!=='top';
-   const msg=layout.mode==='top'?(arranging?'ゲージと加点の出発位置をドラッグできます。Shiftで吸い付きを解除。':'体力差と持続技の白文字がゲージに向かって上昇します。その他の補正は有効な間、左右に残ります。'):
+   const msg=layout.mode==='top'?(arranging?'ゲージと左右の白文字をドラッグできます。Shiftで吸い付きを解除。':'白文字の初期位置は画面下の字幕の両脇です。左右それぞれをドラッグして位置を変えられます。'):
      arranging?'枠をドラッグして移動。端と中央に吸い付きます。Shiftで吸い付きを解除、矢印キーで微調整。':
      layout.mode==='bottom'?'字幕と加点を移動できます。ゲージを動かすには、映像内の表示を選びます。':
      '字幕・加点・ゲージを個別に動かせます。位置は自動保存されます。';
@@ -2631,7 +3060,13 @@ const caption=(()=>{
  editAll.onclick=()=>edit(!arranging,true);
  $('screenLayout').onclick=()=>edit(!arranging,true,false);
  $('resetCaption').onclick=()=>{finish();place(box,50,100);save()};
- $('resetLayout').onclick=()=>{finish();layout.points={};place(box,50,100);save()};
+ $('resetLayout').onclick=()=>{
+   finish();
+   Object.assign(layout,view.normalize());
+   mode.value=layout.mode;
+   place(box,50,100);
+   save();
+ };
  mode.onchange=()=>{finish();layout.mode=mode.value;save()};
  window.addEventListener('keydown',e=>{
    if(editing&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();edit(false)}
@@ -2661,11 +3096,6 @@ const caption=(()=>{
      e.preventDefault();el.focus({preventScroll:true});
      const r=el.getBoundingClientRect();
      grab={el,id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top};
-     if(!arranging&&el.classList.contains('gains')&&e.target!==el&&!e.target.classList.contains('pinned')){
-       const row=e.target.getBoundingClientRect();
-       grab.x=e.clientX-row.left+(layout.mode==='top'?(r.width-row.width)/2:el.id==='gainFoe'?r.width-row.width:0);
-       grab.y=e.clientY-row.top+(layout.mode==='top'?0:r.height-row.height);
-     }
      el.setPointerCapture(e.pointerId);el.classList.add('dragging');
    });
    el.addEventListener('pointermove',e=>{
@@ -2692,19 +3122,19 @@ const caption=(()=>{
    for(const id of view.keys){
      const el=$(id),active=!el.hidden&&(id!=='panel'||el.classList.contains('floatMeter'));
      el.classList.toggle('draggable',active);
-     if(active&&(arranging||!el.classList.contains('gains')))el.tabIndex=0;else el.removeAttribute('tabindex');
+     if(active&&(arranging||!el.classList.contains('gains')))setIfChanged(el,'tabIndex',0);else el.removeAttribute('tabindex');
    }
  }
  function show(out){
    if(grab?.el===box)return;
    const active=!!(out.headline||out.detail||out.analysis);
-   $('captionSample').hidden=active||!editing;
-   box.hidden=!active&&!editing;
+   setIfChanged($('captionSample'),'hidden',active||!editing);
+   setIfChanged(box,'hidden',!active&&!editing);
    drawCaption(out);
  }
  return {show,draw,clearCaptions:view.clearCaptions,
    endLayout(){if(arranging)edit(false,false,false)},
-   get position(){return layout.mode==='bottom'&&!layout.transparency&&!Object.keys(layout.points).length?pos:{...pos,layout}},
+   get position(){return {...pos,layout}},
    get moving(){return editing||!!grab}};
 })();
 function guideAt(id,time){
@@ -2715,17 +3145,17 @@ function guideAt(id,time){
 }
 // Each line is a real, net contribution to the gauge. Only a new or
 // changed item gets a new timestamp. The clock weighting is continuous.
-function gainText(battle,on,held,pins=[]){
+function gainText(battle,on,held,pins=[],tickets=[]){
  const r=roundInfo;
  if(!vid||!on||r.done||r.replay||battle.end.final){delete r.gains;return ['','']}
  const feed=r.gains??={active:new Map(),rows:[]};
- // Table A depends only on the selected pair. Keep it out of the timed
- // feed so tied matchups, seeks and temporary HUD gaps keep their label.
+ // Show both base values independently of the transient rows and multipliers.
  const diagram=battle.opening;
+ const showStage=diagram?.known&&battle.stage&&Number.isFinite(battle.map);
  const current=new Map();
  for(const item of battle.items){
    const [raw,amount]=item;
-   if(raw==='機体相性'&&diagram)continue;
+   if(raw==='体力差'||raw===fields.sec||raw==='機体相性'&&diagram||raw==='ステージ'&&battle.opening)continue;
    const name=raw.replace(/^(自機|相手)・/,'');
    const label=({
      '大玉が残っている':'大玉','複数の鬼火が残っている':'鬼火','🍈が残っている':'メロン',
@@ -2736,60 +3166,61 @@ function gainText(battle,on,held,pins=[]){
      'ダッシュ攻撃を避けて近接間合い':'回避・近接','射程内の相手がしびれている':'しびれ',
      'エクロージョンモード':'エクロージョン'
    })[name]||abbreviated(name).replace('が残っている','');
-   const key=PositionPoints.labels.slice(1).includes(name)?'距離':name.endsWith('を多数展開')?'弾幕':name;
+   const key=name==='密着'||PositionPoints.labels.slice(1).includes(name)?'距離':name.endsWith('を多数展開')?'弾幕':name;
    const n=Opening.round(amount);
-   if(!n||!Number.isFinite(n))continue;
+   const sustained=battle.sustained?.has(item);
+   if((!n&&!sustained)||!Number.isFinite(n))continue;
    const short=label.length>8?label.slice(0,7)+'…':label;
-   // The life lead is one score. Mirror just the floating label for the other view.
-   for(const side of key==='体力差'?[0,1]:[Number(n<0)]){
-     const id=key+'/'+side;
-     const value=short+((side?-n:n)>0?' ＋':' −')+Math.abs(n);
-     const pinned=key!=='体力差'&&!battle.sustained?.has(item);
-     current.set(id,{id,key,side,value,at:t,pinned});
-   }
+   const side=Number(sustained?raw.startsWith('相手・'):n<0);
+   const id=key+'/'+side;
+   const value=gainLabel(short,side?-n:n);
+   const pinned=!sustained;
+   // A second press is a new display event, even if a visual detection
+   // already contributes these same points. HIT keeps the original ticket.
+   const actions=sustained&&r.quickActions?.[side];
+   const ticket=actions?Math.max(0,...(key==='弾幕'?['マイン','ウニ']:[name,label,name.replace(/化中$/,'化')]).map(k=>actions.get(k)?.ticket||0)):0;
+   current.set(id,{id,key,side,value,at:t,pinned,ticket});
  }
  if(!held){
    // A new band, stage, or manual correction replaces its old value.
-   feed.rows=feed.rows.filter(row=>(!row.pinned&&row.key!=='体力差')||current.has(row.id));
+   feed.rows=feed.rows.filter(row=>!row.pinned||current.has(row.id));
    if(feed.correcting!=null){
      feed.rows=feed.rows.filter(row=>row.side!==feed.correcting||current.has(row.id));
      delete feed.correcting;
    }
    for(const row of current.values()){
      const previous=feed.active.get(row.id);
-     if(previous?.value===row.value&&previous.pinned===row.pinned)continue;
+     if(previous?.value===row.value&&previous.pinned===row.pinned&&previous.ticket===row.ticket)continue;
      feed.rows=feed.rows.filter(old=>old.key!==row.key||current.has(old.id));
      const index=feed.rows.findIndex(old=>old.id===row.id);
      if(index<0)feed.rows.push(row);else feed.rows[index]=row;
    }
    feed.active=current;
  }
- feed.rows=feed.rows.filter(row=>row.at<=t&&(row.pinned||t-row.at<4)&&!(row.key==='開幕'&&r.timerMoved));
+ feed.rows=feed.rows.filter(row=>row.at<=t&&(row.ticket?current.has(row.id):row.pinned||t-row.at<defaultMoveDuration)&&!(row.key==='開幕'&&r.timerMoved));
  const sides=[0,1].map(i=>{
    const rows=feed.rows.filter(row=>row.side===i);
-   const fixed=rows.filter(row=>row.pinned);
+   const fixed=[];
    if(diagram?.known){
-     const {match,left,right}=diagram;
-     if(match===0)fixed.unshift({value:'機体相性 '+left+'対'+right+'（0点）'});
-     else if(i===Number(match<0))fixed.unshift({value:'機体相性 ＋'+Math.abs(match)});
+     const sign=i?-1:1;
+     fixed.push({value:gainLabel('機体相性',sign*diagram.match)});
+     if(showStage)fixed.push({value:gainLabel('ステージ相性',sign*battle.map)});
    }
-   const hp=rows.find(row=>row.key==='体力差');
-   const moves=rows.filter(row=>!row.pinned&&row!==hp);
-   // Keep both life labels and the latest move visible. Restore displaced
-   // contributions as soon as their slots free up.
-   const slots=GainLines.limit-Number(!!hp);
-   const visible=fixed.slice(0,slots-Number(!!moves.length));
+   const baseCount=fixed.length;
+   fixed.push(...rows.filter(row=>row.pinned));
+   const moves=rows.filter(row=>!row.pinned).sort((a,b)=>a.at-b.at||a.ticket-b.ticket);
+   const visible=fixed.slice(0,Math.max(baseCount,GainLines.limit-moves.length));
    pins[i]=visible.length;
-   const count=slots-visible.length;
-   return [...visible,...(hp?[hp]:[]),...(count?moves.slice(-count):[])];
+   const count=GainLines.limit-visible.length;
+   const shown=[...visible,...(count?moves.slice(-count):[])];
+   if(shown.some(row=>row.ticket))tickets[i]=shown.map(row=>row.ticket||0);
+   return shown;
  });
  return sides.map(group=>group.map(row=>row.value).join('\n'));
 }
 function showGains(out){
- const centered=out.caption.y>72&&Math.abs(out.caption.x-50)<4;
- $('screen').classList.toggle('split',centered&&out.caption?.layout?.mode!=='top'&&out.gains.some(Boolean));
+ caption.draw(out);
  caption.show(out);
- for(const [i,id] of ['gainMe','gainFoe'].entries())GainLines.draw($(id),out.gains[i],out.gainEpoch,out.caption.gainPins?.[i]);
  caption.clearCaptions(out);
 }
 // Apply the same delivery to scripted cues, live calls, OBS, speech and history.
@@ -2811,7 +3242,6 @@ const commentaryText=s=>(s||'').replace(/[！!]+/g,'。').replace(/。+/g,'。')
 // Split roles before applying the display preferences for the player and OBS.
 function splitCommentary(call){
  if(!call)return ['',''];
- if(call.kind==='correction')return call.msg;
  // Changing delivery applies to the next line. Don't restart speech mid-sentence.
  const active=call.expressive??=$('expressive').checked;
  let [lead,note]=active?call.msg:call.msg.map(commentaryText);
@@ -2842,7 +3272,7 @@ const LiveSubtitles=(()=>{
  function sync(){
    const valid=!!bridge&&!!vid&&!Playback.local;
    if(option.checked&&(!valid||vid!==stream))stop();
-   option.disabled=!valid||!playing&&!option.checked;
+   setIfChanged(option,'disabled',!valid||!playing&&!option.checked);
    if(option.checked){
      $('testSpeech').disabled=true;
      if(line&&performance.now()>=until)line='';
@@ -2867,11 +3297,31 @@ const LiveSubtitles=(()=>{
  window.addEventListener('pagehide',stop);
  return {sync,stop,seek,receive,get active(){return option.checked},get line(){return line}};
 })();
+// A briefing and the following READY screen share one set of deadlines.
+// Keep them on the match side so a late OBS connection joins the same label.
+function openingForBar(battle,now=Date.now()){
+ const r=roundInfo;
+ if(r.number>1||r.active||r.timerMoved||r.wasDamaged||r.done||r.replay||battle.end.final||!battle.opening.known)return null;
+ if(!r.barIntro){
+   const card=!arena.inBattle&&t>=arena.cardAt&&t-arena.cardAt<=1.1;
+   const first=r.awaitingStart||r.started&&r.number===1&&
+     (r.full||r.mark!=null||haveBars()&&life.every(n=>n>=97));
+   if(!playing||!card&&!first||waitingForNames())return null;
+   if(card&&!battle.stage&&$('autoStage').checked&&t-arena.cardStart<.85)return null;
+   // With no briefing, about two seconds remain between READY and the clock.
+   const step=card?1500:600;
+   const labels=battle.stage?['機体相性','ステージ相性','開幕相性']:['機体相性','開幕相性'];
+   r.barIntro=labels.map((reason,i)=>({reason,until:now+(i+1)*step}));
+ }
+ return r.barIntro.at(-1).until>now?r.barIntro:null;
+}
+const changesForBar=meterChanges();
+let lastDisplay;
 function render(){
  LiveSubtitles.sync();
  if(cardReset?.waiting&&val('me')&&val('foe')&&val('stage'))cardReset.waiting=false;
  const awaitingCard=!!cardReset?.waiting;
- $('cardWait').hidden=!cardReset||!!(val('me')&&val('foe')&&val('stage'));
+ setIfChanged($('cardWait'),'hidden',!cardReset||!!(val('me')&&val('foe')&&val('stage')));
  if(!$('cardWait').hidden){
    const todo=['me','foe','stage'].flatMap((key,i)=>val(key)?[]:[['自機','相手','ステージ'][i]]);
    text('cardWait',awaitingCard?'再生中の対戦画面を確認中です。':(Playback.dual?'左画面から':'')+todo.join('・')+'を確認中。未判別の項目は手動でも選べます。');
@@ -2945,18 +3395,18 @@ function render(){
  }
  Playback.track(result,fresh);
  const {reason}=result,score=awaitingCard?0:result.score,on=$('meter').checked&&!awaitingCard;
- const call=LiveSubtitles.active||awaitingCard?null:reportCard(viewpoint(commentaryFor(result,cue)));
+ const call=LiveSubtitles.active||awaitingCard?null:viewpoint(commentaryFor(result,cue));
  const pair=splitCommentary(call);
- const [headline,analysis]=val('language')==='en'?EnglishCast.lines(call,result,pair):pair;
- $('swap').disabled=!val('me')&&!val('foe');
+ const [headline,analysis]=val('language')==='en'?EnglishCast.lines(call,result,pair):pair.map(SituationLines.display);
+ setIfChanged($('swap'),'disabled',!val('me')&&!val('foe'));
  const reversed=camera.seat??camera.switched;
  text('meLabel',(reversed?'2P':'1P')+' 自機（上段・赤）');
  text('foeLabel',(reversed?'1P':'2P')+' 相手（下段・青）');
  const talk=$('commentary').checked,analysisOn=$('insight').checked;
  updateMoves();
  const stage=val('stage'),auto=$('autoStage').checked,listed=auto&&stage&&stage===listedStage();
- $('showMap').disabled=!stages.some(s=>s.name===stage);
- $('stage').options[0].text=auto?'自動判別待ち':'未指定（全ステージ共通）';
+ setIfChanged($('showMap'),'disabled',!stages.some(s=>s.name===stage));
+ setIfChanged($('stage').options[0],'text',auto?'自動判別待ち':'未指定（全ステージ共通）');
  const recognized=auto&&stage&&stage===arena.name;
  const source=recognized?arena.source+'で判別':listed?'動画の登録情報':'床の模様で判別';
  const waiting=!playing?'対戦映像を待っています':tracker.recent.length>=12?'判定保留 ／ 手動選択できます':'ステージを確認中…';
@@ -2966,32 +3416,42 @@ function render(){
  const mirror=labels[0]&&labels[0]===labels[1];
  const [left,right]=labels.map((name,i)=>name?(mirror?playerSlot(i)+' ':'')+name:playerSlot(i));
  const top=score>0?left:right;
- const gainPins=[0,0];
+ const gainPins=[0,0],gainTickets=[];
+ const change=changesForBar({epoch:gainEpoch,on:on&&!!vid,left,right,
+   lifePoints:result.lifePoints,timeBonus:result.timeBonus,seconds,
+   held:result.held&&!deploymentChanged,finished:result.end.final||r.done||r.replay||r.awaitingStart});
+ const intro=on&&vid&&openingForBar(result);
+ const bar=intro?{...change,intro}:change;
  const out={
    stageLabel:stage,
    left,right,
    headline:LiveSubtitles.active?LiveSubtitles.line:talk?headline:'',detail:'',analysis:analysisOn?analysis:'',
-   score:on?(result.end.final?top+' 勝利':score===0?'EVEN　互角':left+' '+signedPoints(score)):'',
-   gainEpoch,gains:gainText(result,on,result.held&&!deploymentChanged,gainPins),reason:on&&analysisOn?reason:'',value:score,on,final:!!result.end.final,
-   caption:gainPins.some(Boolean)?{...caption.position,gainPins}:caption.position,position:50-clamped/2
+   score:on?(result.end.final?top+' 勝利':score===0?'0点':left+' '+signedPoints(score)):'',
+   gainEpoch,gains:gainText(result,on,result.held&&!deploymentChanged,gainPins,gainTickets),reason:on&&analysisOn?reason:'',value:score,on,final:!!result.end.final,
+   caption:{...caption.position,...(gainPins.some(Boolean)||gainTickets.length?{gainPins,gainTickets}:{}),
+     ...(bar&&(bar.intro||bar.lifeUntil||bar.timeBonus)?{bar}:{})},position:50-clamped/2
  };
  for(const id of ['left','right','score','reason']){
    if($(id).textContent!==out[id])text(id,out[id]);
-   $(id).hidden=id==='reason'||!out[id];
+   setIfChanged($(id),'hidden',id==='reason'||!out[id]);
  }
- caption.draw(out);
+ const notice=cardNotice();
+ if(notice)out.caption={...out.caption,notice};
  showGains(out);
  $('panel').classList.toggle('finished',out.final);
  if(vid)text('status',(playing?'● ':'Ⅱ ')+(LiveSubtitles.active?'英訳中':awaitingCard?'対戦の判別待ち':Playback.local?'ウィンドウ':guided&&analysisOn?'収録解説':talk?'自動実況':analysisOn?'解説':$('voice').checked?'音声実況':'対戦映像')+'　'+stamp(t));
  if(testing)out.debug=[ready,playing,player?.getPlayerState?.(),t,$('status').innerText,seen,typeof decoding==='boolean'&&decoding,window.debugFrame,window.clockTest,tracker.top?.slice(0,3)];
- bridge?.postMessage(out);
+ if(bridge){
+   const signature=JSON.stringify(out);
+   if(signature!==lastDisplay){bridge.postMessage(out);lastDisplay=signature}
+ }
  if(call){
    const lines={headline,analysis};
    writeHistory(call.t,$('voice').checked?lines:out,call.kind);
    speak(lines,call);
  }
 }
-for(const id of ['commentary','insight','guide']){
+for(const id of ['meter','commentary','insight','guide']){
  if(localStorage.getItem('show-'+id)==='false')$(id).checked=false;
  $(id).onchange=()=>{
    localStorage.setItem('show-'+id,String($(id).checked));
@@ -3000,7 +3460,8 @@ for(const id of ['commentary','insight','guide']){
  };
 }
 document.querySelector('aside').addEventListener('input',e=>{
- if(!['me','foe','stage','profiles','meterLayout','mergeBar'].includes(e.target.id))render();
+ if(e.target.id==='map')roundInfo.deploymentChanged=true;
+ if(!['me','foe','stage','profiles','meterLayout','voiceVolume'].includes(e.target.id))render();
 });
 $('language').onchange=()=>{
  SpeechOutput.setLanguage(val('language'));spoken='';render();
@@ -3120,13 +3581,14 @@ function pollPlayback(){
    if(cardReset)cardReset={waiting:true,at:t};
    Playback.onSeek();
    if(clock)clearRoundReadings();
+   const intro=roundInfo.barIntro;
    life=last=null;stable=0;clearTime();vision.clear();newMatch();
    // The chapter marker can follow its own briefing by a few seconds.
    if(seek||!arena.name||t-arena.cardAt>8){
      clearReading();
      restored=restoreBookmark(frame);
      if(!restored)clearAutomaticCard(vid);
-   }
+   }else roundInfo.barIntro=intro;
  }
  if((seek||cut)&&!restored)applyFloor(arena.name||next?.[1]||'');
 
@@ -3337,10 +3799,23 @@ function readDisplay(image,local=false){
 bridge?.addEventListener('message',async e=>{
  if(e.data&&typeof e.data==='object'){
    if(e.data.translation){LiveSubtitles.receive(e.data.translation);return}
+   if(e.data.commentaryError){SituationLines.fail(e.data.commentaryError);return}
+   if(e.data.commentaryTables){commentaryEditor.receive(e.data.commentaryTables);return}
+   if(e.data.commentarySaved){commentaryEditor.saved(e.data.commentarySaved,e.data.commentarySaveError);return}
    if(e.data.moveError){moveStatus(e.data.moveError);return}
-   if(e.data.moveRows){useMoveRows(e.data.moveRows,e.data.sustainColumn);return}
+   if(e.data.durationError||e.data.durationsSaved){
+     durationSaving=false;
+     if(e.data.durationError){drawLaunchScores();durationStatus(e.data.durationError,true);return}
+     useMoveRows(e.data.durationsSaved,e.data.sustainColumn,e.data.moveRevision,true);
+     durationStatus('攻撃.csv に保存しました。次の発動から適用します。');return;
+   }
+   if(e.data.moveRows){useMoveRows(e.data.moveRows,e.data.sustainColumn,e.data.moveRevision);return}
    if(e.data.scoreError){reportScoreError(e.data.scoreError);return}
-   if(e.data.scoreTables){useScoreTables(e.data.scoreTables);return}
+   if(e.data.matrixEditor){receiveMatrix(e.data.matrixEditor);return}
+   if(e.data.matrixSaveError){matrixSaving=false;matrixStatus(e.data.matrixSaveError,'error');return}
+   if(e.data.matrixSaved){receiveMatrix(e.data.matrixSaved,true);return}
+   if(e.data.diagramSaveError||e.data.diagramSaved){savedDiagram(e.data);return}
+   if(e.data.scoreTables){useScoreTables(e.data.scoreTables,e.data.diagramRevision);return}
    if(e.data.peakId!=null){SpeechOutput.reply(e.data);return}
    if(e.data.catalog===listingId){
      libraryVideos=e.data.videos||[];
@@ -3351,12 +3826,12 @@ bridge?.addEventListener('message',async e=>{
    }
    return;
  }
- if(decoding||Playback.local||Playback.editing||!playing||$('mapDialog').open||$('library').open||diagramDialog.open)return;
+ if(decoding||Playback.local||Playback.editing||!playing||$('mapDialog').open||$('library').open||diagramDialog.open||matrixDialog.open)return;
  decoding=true;
  try{
  const reading=arena,revision=Playback.revision;
  let img=new Image();img.src='data:image/jpeg;base64,'+e.data;await img.decode();
- if(!playing||reading!==arena||revision!==Playback.revision||Playback.local||Playback.editing||$('mapDialog').open||$('library').open||diagramDialog.open)return;
+ if(!playing||reading!==arena||revision!==Playback.revision||Playback.local||Playback.editing||$('mapDialog').open||$('library').open||diagramDialog.open||matrixDialog.open)return;
  const box=$('cast'),shown=!box.hidden&&!box.style.visibility;
  const card=readDisplay(img);
  box.style.visibility='';
@@ -3368,6 +3843,6 @@ bridge?.addEventListener('message',async e=>{
  }finally{decoding=false}
 });
 render();
-if(bridge){$('matrixRow').hidden=false;reloadMoves();reloadScores();refreshMatrix();setInterval(refreshMatrix,2000)}
+if(bridge){$('matrixRow').hidden=false;reloadMoves();reloadScores();$('refreshCommentary').click();refreshMatrix();setInterval(refreshMatrix,2000)}
 
 if(location.hash.startsWith('#url='))acceptURL(new URLSearchParams(location.hash.slice(1)).get('url'));

@@ -191,7 +191,7 @@ const Battle=(()=>{
        if(key)a[key]=key==='flames'?2:1;
      }
      const emit=(label,weight=ScoreData.points(label),fixed=false)=>{
-       if(!weight)return;
+       if(!weight&&!fixed)return;
        const item=[(i?'相手':'自機')+'・'+label,(i?-1:1)*weight];
        events.push(item);
        if(fixed)sustained.add(item);
@@ -229,7 +229,9 @@ const Battle=(()=>{
        deployed.set('ハイパー化','ハイパー化中');
      for(const [label,description] of deployed){
        const points=launchValue(n,label,s,opponent,state.seconds);
-       if(points)emit(description,points,true);
+       // A manual conditional move can be worth zero. Show it on the correct
+       // side without awarding points when its conditions are not satisfied.
+       if(points||active.includes(label))emit(description,points,true);
      }
      if(n==='ライデン'){
        if(Number.isFinite(distance)&&distance>=0&&distance<=200&&s.cwFired===false)emit('距離200以内でCWを温存');
@@ -312,7 +314,13 @@ const PositionPoints=(()=>{
    'アジム':[-5,0,0,5,5]
  };
  const labels=['開幕','近接間合い','近距離','中距離','遠距離'];
- const band=d=>!Number.isFinite(d)||d<0?null:d<=100?1:d<=150?2:d<300?3:4;
+ function band(d,hint){
+   if(Number.isFinite(d))return d<0?null:d<100?1:d<200?2:d<300?3:4;
+   if(hint?.color==='blue'||hint?.color==='red')return 1;
+   if(hint?.color==='white')return 4;
+   if(hint?.color==='yellow'&&[1,2,3].includes(hint.hundreds))return hint.hundreds+1;
+   return null;
+ }
  function difference(a,b,index,diff){
    const source=ScoreData.current?.positions??rows;
    const me=source[seriesName(a)],foe=source[seriesName(b)];
@@ -503,7 +511,7 @@ function captionLayout(box){
    if(!active.length||!box.getClientRects().length)return;
    const limit=active.length===1?2:1;
    const fits=row=>row.getBoundingClientRect().height<=parseFloat(getComputedStyle(row).lineHeight)*limit+.6&&row.scrollWidth<=row.clientWidth+1;
-   if(mode&&!active.every(fits))box.classList.add('wideCaption');
+   if(mode==='split'&&!active.every(fits))box.classList.add('wideCaption');
    const pages=[];
    for(const row of active){
      if(fits(row))continue;
@@ -555,128 +563,103 @@ function captionLayout(box){
  return function show({headline='',detail='',analysis=''}){
    if(headline&&detail&&analysis){analysis=detail+'　'+analysis;detail=''}
    const lines=[headline,detail,analysis].map(x=>x||'');
-   const split=screen?.classList.contains('split')&&!box.matches('.editing,.dragging');
+   const split=box.closest('.captionSides')?'corners':
+     screen?.classList.contains('split')&&!box.matches('.editing,.dragging')?'split':null;
    if(mode===split&&lines.every((text,i)=>text===source[i]))return;
    source=lines;mode=split;
    layout();
  };
 }
 
-// The last label is fully transparent at the first frame of the score change.
-const gainTiming={rise:1200,hold:140,fade:110,stagger:380,fill:240};
-const gainVanish=gainTiming.rise+gainTiming.hold+gainTiming.fade;
-// Both the preview and the OBS browser source receive the same ordered feed.
-// Keep existing rows alive between updates, including changes to their points.
+// The preview and OBS display the same five rows at their saved positions.
 const GainLines=(()=>{
  const limit=5;
  const pending=new WeakMap();
- function rise(holder,items){
-   const old=new Map([...holder.children].map(node=>[node.dataset.key,node]));
-   for(const [key,node] of old)if(!items.some(item=>item.key===key))node.remove();
-   // Keep current modifiers below the take-off line, out of the flight path.
-   const fixed=items.filter(item=>item.pinned);
-   holder.classList.toggle('fullPins',fixed.length===limit);
-   for(const [i,{line,key}] of fixed.entries()){
-     const node=old.get(key)||document.createElement('div');
-     node.className='pinned';node.dataset.key=key;
-     if(node.textContent!==line)node.textContent=line;
-     if(holder.children[i]!==node)holder.insertBefore(node,holder.children[i]||null);
-   }
-   const rail=document.getElementById('bar').parentElement.getBoundingClientRect();
-   const {hold,fade}=gainTiming;
-   const clock=holder.arrival;
-   const fresh=items.filter(({line,key,pinned})=>!pinned&&old.get(key)?.textContent!==line);
-   const stagger=Math.min(gainTiming.stagger,(gainTiming.rise-420)/Math.max(1,fresh.length-1));
-   // Stagger only new labels. Each leaves the same point and stops on the
-   // same upper edge, with the last fade ending on the shared clock.
-   const rise=gainTiming.rise-(fresh.length-1)*stagger;
-   const duration=rise+hold+fade;
-   for(const [index,{line,key}] of fresh.entries()){
-     const node=old.get(key)||document.createElement('div');
-     node.dataset.key=key;node.textContent=line;
-     if(!node.parentNode)holder.append(node);
-     node.getAnimations().forEach(a=>a.cancel());
-     const y=rail.top-node.getBoundingClientRect().top;
-     const move=(dy,opacity,ms)=>({transform:'translateY('+dy+'px)',opacity,offset:ms/duration});
-     const a=node.animate([
-       move(0,0,0),move(y*.12,1,rise*.12),move(y,1,rise),
-       move(y,1,rise+hold),move(y,0,duration)
-     ],{duration,delay:index*stagger,fill:'both'});
-     node.classList.remove('landed');
-     a.onfinish=()=>node.classList.add('landed');
-     if(clock?.currentTime>0)a.currentTime=clock.currentTime;
-   }
+ const prefix=/^[＋−][\d.]+：/;
+ function setLine(node,line){
+   if(node.textContent===line)return;
+   const score=prefix.exec(line)?.[0];
+   if(!score){node.textContent=line;return}
+   const number=document.createElement('span'),label=document.createElement('span');
+   number.className='gainValue';number.textContent=score.slice(0,-1);
+   label.className='gainName';label.textContent=line.slice(score.length-1);
+   node.replaceChildren(number,label);
  }
- function draw(holder,text,epoch,pins=0){
+ function draw(holder,text,epoch,pins=0,flash=''){
    if(holder.classList.contains('dragging'))return;
    const prev=pending.get(holder);
-   const rising=!!holder.closest('.topView:not(.placing)')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
-   const same=prev?.epoch===epoch&&prev?.rising===rising;
-   if(same&&prev.text===text&&prev.pins===pins)return;
-   if(!same)holder.replaceChildren();
-   const state={text,epoch,rising,pins,next:same?prev.next:0};
-   pending.set(holder,state);
+   if(prev&&prev.epoch===epoch&&prev.text===text&&prev.pins===pins&&prev.flash===flash)return;
+   if(prev?.epoch!==epoch)holder.replaceChildren();
+   pending.set(holder,{text,epoch,pins,flash});
    const lines=text?text.split('\n').slice(-limit):[];
-   const items=lines.map((line,i)=>({line,pinned:i<pins,key:(i<pins?'p:':'')+line.replace(/ [＋−][\d.]+$/,'')}));
-   if(rising){rise(holder,items);return}
-
-   const children=[...holder.children];
-   const old=new Map(children.map(node=>[node.dataset.key,node]));
-   const leaving=children.filter(node=>!items.some(row=>row.key===node.dataset.key));
-   // On overflow let the oldest line fade before the next takes its place.
-   // Use an animation per line, so a new score never restarts other fades.
-   for(const node of children){
-     if(leaving.includes(node)){
-       if(!node.fade){
-         const from=getComputedStyle(node).opacity;
-         node.fade=node.animate([{opacity:from},{opacity:0}],{duration:420,easing:'ease-out',fill:'forwards'});
-       }
-     }else if(node.fade){
-       node.fade.cancel();node.fade=null;
+   if(flash){
+     // Keep both matchups and the most recent sustained moves in a full stack.
+     if(lines.length===limit){
+       const omit=pins>2?pins-1:pins;
+       lines.splice(omit,1);
+       if(omit<pins)pins--;
      }
+     lines.push(flash);
    }
-   function sync(){
-     if(pending.get(holder)!==state)return;
-     const before=new Map(children.map(node=>[node,node.offsetTop]));
-     for(const node of leaving)node.remove();
-     for(const [index,{line,key}] of items.entries()){
-       let node=old.get(key);
-       if(!node){
-         node=document.createElement('div');
-         node.dataset.key=key;
-       }
-       if(node.textContent!==line)node.textContent=line;
-       if(holder.children[index]!==node)holder.insertBefore(node,holder.children[index]||null);
-     }
-     // The first row sits at the chosen edge. Stagger simultaneous arrivals so
-     // each new line is legible as it crosses the midpoint of the picture.
-     const surface=holder.closest('#screen')?.getBoundingClientRect();
-     const middle=surface?surface.top+surface.height/2:innerHeight/2;
-     for(const node of holder.children){
-       if(before.has(node)){
-         const dy=before.get(node)-node.offsetTop;
-         if(dy)node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-           {duration:380,easing:'ease-out',composite:'add'});
-         continue;
-       }
-       const rect=node.getBoundingClientRect();
-       const offset=middle-rect.top-rect.height/2;
-       const dy=Math.min(0,offset);
-       const now=performance.now(),delay=Math.max(0,state.next-now);
-       state.next=now+delay+360;
-       node.animate([{opacity:0},{opacity:1}],{duration:380,delay,fill:'backwards'});
-       node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-         {duration:2000,delay,easing:'cubic-bezier(.26,.35,.48,1)',fill:'backwards'});
-     }
+   while(holder.childElementCount>lines.length)holder.lastElementChild.remove();
+   for(const [i,line] of lines.entries()){
+     const row=holder.children[i]||holder.appendChild(document.createElement('div'));
+     row.classList.toggle('pinned',i<pins);
+     row.classList.toggle('gainChange',!!flash&&i===lines.length-1);
+     setLine(row,line);
    }
-   if(leaving.length)Promise.allSettled(leaving.map(node=>node.fade.finished)).then(sync);
-   else sync();
  }
  return {draw,limit};
 })();
 
+// Keep numeric contributions independent of the label beside the total.
+// Absolute deadlines let OBS join at any point without replaying a notice.
+function meterChanges(){
+ const duration=1500;
+ let previous=null,change={};
+ return function next({epoch,on,left,right,lifePoints,timeBonus,seconds,held,finished},now=Date.now()){
+   if(!on||finished){
+     previous=null;change={};return null;
+   }
+   const same=previous&&previous.epoch===epoch&&previous.left===left&&previous.right===right;
+   if(!same)change={};
+   if(held&&same)return change;
+   const points=Number.isFinite(lifePoints)?Opening.round(lifePoints):null;
+   const hit=same&&points!=null&&previous.points!=null&&points!==previous.points;
+   if(hit)change={...change,lifeDelta:Opening.round(points-previous.points),lifeUntil:now+duration};
+   const timed=Number.isFinite(seconds)&&seconds>0&&Number.isFinite(timeBonus);
+   const boost=timed?timeBonus:0,late=timed&&seconds<=30;
+   if(boost!==change.timeBonus||change.late!==late||hit&&change.timeUntil>now){
+     // Reserve the next slot for time when both change at once. Countdown
+     // ticks can refresh the value but must not keep the white row alive.
+     const start=Math.max(now,change.lifeUntil||0);
+     const restart=hit||!change.timeUntil||start>=change.timeUntil||late!==change.late;
+     const timeUntil=boost?(restart?start+duration:change.timeUntil):0;
+     change={...change,timeBonus:boost,late,timeUntil};
+   }
+   previous={epoch,left,right,points:points??(same?previous.points:null)};
+   return change;
+ };
+}
+
+function meterNotice(change,now=Date.now()){
+ const {lifeDelta,lifeUntil=0,timeBonus,late,timeUntil=0}=change||{};
+ if(lifeUntil>now&&Number.isFinite(lifeDelta))
+   return {reason:'体力補正',line:gainLabel('体力補正',lifeDelta),until:lifeUntil};
+ if(timeBonus&&timeUntil>now)
+   return {reason:'時間補正',line:gainLabel('時間補正',timeBonus),until:timeUntil};
+ const opening=change?.intro?.find(item=>item.until>now);
+ if(opening)return {reason:opening.reason,line:'',until:opening.until};
+ return {reason:late&&timeBonus?'時間補正':'',line:'',until:0};
+}
+
+function gainLabel(name,n){
+ const points=Opening.round(n);
+ return (points>=0?'＋':'−')+Math.abs(points)+'：'+name;
+}
+
 function signedPoints(value){
- return value===0?'互角':(value>0?'＋':'−')+Math.abs(value)+'点';
+ return value===0?'0点':(value>0?'＋':'−')+Math.abs(value)+'点';
 }
 
 // Coordinates describe the free space after subtracting the item's size.
@@ -685,6 +668,9 @@ function pictureLayout(surface){
  const get=id=>document.getElementById(id);
  const panel=get('panel'),home=panel.parentNode,after=panel.nextSibling;
  const gains=[get('gainMe'),get('gainFoe')];
+ const notice=document.createElement('div'),badge=document.createElement('strong'),card=document.createElement('span');
+ notice.id='cardNotice';notice.hidden=true;notice.setAttribute('role','status');
+ notice.append(badge,card);surface.append(notice);
  const defaults={
    sideMe:{x:0,y:98},sideFoe:{x:100,y:98},panel:{x:50,y:20},
    gainMe:{x:10,y:96},gainFoe:{x:90,y:96}
@@ -695,14 +681,13 @@ function pictureLayout(surface){
  const slots=keys.concat(['top-panel','top-gainMe','top-gainFoe']);
  const clamp=n=>Math.max(0,Math.min(100,n));
  function normalize(raw){
-   const mode=['sides','float','top'].includes(raw?.mode)?raw.mode:'bottom';
+   const mode=['bottom','sides','float','top'].includes(raw?.mode)?raw.mode:'top';
    const points={};
    for(const id of slots){
      const p=raw?.points?.[id];
      if(Number.isFinite(p?.x)&&Number.isFinite(p?.y))points[id]={x:clamp(p.x),y:clamp(p.y)};
    }
    const result={mode,points};
-   if(typeof raw?.merge==='boolean')result.merge=raw.merge;
    if(Number.isFinite(raw?.transparency)&&raw.transparency>0)result.transparency=clamp(raw.transparency);
    return result;
  }
@@ -723,7 +708,6 @@ function pictureLayout(surface){
  });
  const update=(el,str)=>{if(el.textContent!==str)el.textContent=str};
  function position(el,p){
-   el.classList.remove('midline');
    el.classList.toggle('placed',!!p);
    if(!p)return;
    el.style.setProperty('--px',String(p.x/100));
@@ -732,106 +716,68 @@ function pictureLayout(surface){
  function origin(id,mode){
    if(id==='panel'&&mode==='top')return {x:50,y:0};
    if(id==='gainMe'||id==='gainFoe'){
-     if(mode==='top')return {x:id==='gainMe'?100*14/78:100*64/78,y:55};
+     if(mode==='top'){
+       // The outer fifths of the centred 4:3 picture flank the captions.
+       const frame=surface.getBoundingClientRect();
+       const classic=Math.min(frame.width,frame.height*4/3);
+       const inset=(frame.width-classic)/2+classic*.006;
+       const x=clamp(100*inset/Math.max(1,frame.width-get(id).getBoundingClientRect().width));
+       return {x:id==='gainMe'?x:100-x,y:100};
+     }
      if(mode!=='sides')return {x:id==='gainMe'?1.5:98.5,y:98};
    }
    return defaults[id];
  }
- const track=get('bar').parentElement,red=get('bar');
- const reserved=document.createElement('i');
- reserved.className='reservedGain';
- reserved.setAttribute('aria-hidden','true');
- red.after(reserved);
- const piece=make(panel,'i','mergePiece');
- piece.setAttribute('aria-hidden','true');piece.hidden=true;
- const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
- let previous=null,flight=null;
- function showValue({score,description,label}){
-   panel.dataset.side=score>0?'me':score<0?'foe':'even';
-   track.setAttribute('aria-valuenow',String(Math.max(-100,Math.min(100,score))));
-   track.setAttribute('aria-valuetext',description);
-   update(get('leadPoints'),label);
- }
- function stopFlight(){
-   if(!flight)return;
-   for(const gain of gains)delete gain.arrival;
-   flight.move.cancel();flight.fill.cancel();flight.contact.cancel();flight.reserve.cancel();
-   flight=null;piece.hidden=true;
- }
- // The arriving segment occupies exactly the interval between the old
- // and new colour boundaries. Retarget a burst without resetting its clock.
- function merge(from,to){
-   const side=Number(to<from),lane=gains[side].getBoundingClientRect();
-   const frame=surface.getBoundingClientRect(),rail=track.getBoundingClientRect();
-   const width=Math.abs(to-from)*rail.width/100;
-   if(!width||!rail.height){stopFlight();return}
-   const inset=Math.min(lane.width/4,frame.width*.04);
-   const center=rail.left+(from+to)*rail.width/200;
-   const x=(side?lane.right-inset:lane.left+inset)-center;
-   const y=lane.top+lane.height/6-rail.top-rail.height*.5;
-   piece.classList.toggle('blue',!!side);
-   piece.style.left=Math.min(from,to)+'%';
-   piece.style.width=Math.abs(to-from)+'%';
-   // Preview the net change inside the gauge, below the names and centre mark.
-   // Anchor the far edge so the growing colour replaces the white pixels.
-   reserved.style.left=piece.style.left;
-   reserved.style.width=piece.style.width;
-   reserved.style.transformOrigin=side?'left':'right';
-   const small=Math.min(1,frame.width*.09/width);
-   const duration=gainVanish+gainTiming.fill;
-   const contact=gainTiming.rise/duration,change=gainVanish/duration;
-   const move=[
-     {transform:'translate('+x+'px,'+y+'px) scale('+small+',.22)',opacity:0},
-     {transform:'translate('+x+'px,'+y*.83+'px) scale('+small+',.27)',opacity:1,offset:.16},
-     {transform:'translate('+x*.58+'px,'+y*.37+'px) scale('+small+',.36)',opacity:1,offset:.48},
-     {transform:'translateY('+Math.sign(y)*76+'%) scale(1,.52)',opacity:1,offset:contact},
-     {transform:'translateY('+Math.sign(y)*76+'%) scale(1,.52)',opacity:1,offset:change},
-     {transform:'translateY(0) scale(1,1)',opacity:1,offset:.94},
-     {transform:'translateY(0) scale(1,1)',opacity:0}
-   ];
-   const fill=[{width:from+'%'},{width:from+'%',offset:change},{width:to+'%'}];
-   const preview=[
-     {opacity:0,transform:'scaleX(1)'},{opacity:0,offset:contact},
-     {opacity:1,offset:contact},{opacity:1,transform:'scaleX(1)',offset:change},
-     {opacity:1,transform:'scaleX(0)'}
-   ];
-   if(flight){
-     flight.move.effect.setKeyframes(move);
-     flight.fill.effect.setKeyframes(fill);
-     return;
+ const track=get('bar').parentElement;
+ const note=make(track.querySelector('.meterNames'),'span','meterNote');
+ const sideNote=make(sides[0].node,'span','meterNote');
+ let lastFrame,expiry,deadline=0;
+ function showChanges(out,vertical){
+   lastFrame=out;
+   const {reason,line,until}=meterNotice(out.on&&!out.final?out.caption?.bar:null);
+   update(note,reason);
+   update(sideNote,reason);
+   if(note.hidden!==(vertical||!reason))note.hidden=vertical||!reason;
+   if(sideNote.hidden!==(!vertical||!reason))sideNote.hidden=!vertical||!reason;
+   for(const [i,holder] of gains.entries()){
+     const text=out.on?out.gains?.[i]||'':'';
+     GainLines.draw(holder,text,out.gainEpoch,out.caption?.gainPins?.[i],i===0?line:'');
    }
-   const current=flight={from,side,move:piece.animate(move,duration),fill:red.animate(fill,duration),
-     reserve:reserved.animate(preview,duration),
-     contact:track.animate([],{duration:gainVanish})};
-   for(const gain of gains)gain.arrival=current.contact;
-   current.contact.finished.then(()=>{if(current===flight)showValue(previous)},()=>{});
-   current.fill.onfinish=()=>{if(current===flight){stopFlight();showValue(previous)}};
+   const {x=50,y=100,layout}=out.caption||{};
+   const hasRows=gains.some(gain=>gain.childElementCount>0);
+   surface.classList.toggle('captionSides',surface.classList.contains('topView')&&x===50&&y>=80&&
+     gains.some(gain=>gain.childElementCount&&!layout?.points?.[slot(gain.id,'top')]));
+   surface.classList.toggle('split',y>72&&Math.abs(x-50)<4&&layout?.mode!=='top'&&hasRows);
+   if(deadline===until)return;
+   clearTimeout(expiry);
+   deadline=until;
+   if(until)expiry=setTimeout(()=>{
+     deadline=0;
+     showChanges(lastFrame,surface.classList.contains('sideView'));
+     clearCaptions(lastFrame);
+   },Math.max(0,until-Date.now()));
  }
- function drawShare(out,top,share,score){
-   const stable=top&&!out.final&&!surface.classList.contains('placing')&&!reduceMotion.matches;
-   const id=out.gainEpoch;
-   const reset=!stable||!previous?.stable||previous.id!==id||previous.left!==out.left||previous.right!==out.right;
-   if(reset)stopFlight();
-   else if(previous.share!==share){
-     // A reversal never leaves the former leader's pending gain on screen.
-     if(flight?.contact.playState==='finished')stopFlight();
-     const from=flight?.from??previous.share;
-     if(flight&&flight.side!==Number(share<from))stopFlight();
-     const newLabel=out.gains?.some((text,i)=>text&&text!==previous.gains?.[i]);
-     if(flight||newLabel||Math.abs(share-from)>=.25)merge(from,share);else stopFlight();
-   }
-   previous={share,stable,id,left:out.left,right:out.right,score,gains:out.gains,description:out.score||'互角',
-     label:out.final&&score?out.score:signedPoints(score)};
+ function drawShare(out,share,score){
+   const side=score>0?'me':score<0?'foe':'even';
+   if(panel.dataset.side!==side)panel.dataset.side=side;
+   const value=String(Math.max(-100,Math.min(100,score)));
+   if(track.getAttribute('aria-valuenow')!==value)track.setAttribute('aria-valuenow',value);
+   if(track.getAttribute('aria-valuetext')!==(out.score||signedPoints(score)))track.setAttribute('aria-valuetext',out.score||signedPoints(score));
+   update(get('leadPoints'),out.final&&score?out.score:signedPoints(score));
    track.style.setProperty('--red-share',share+'%');
-   piece.hidden=!flight||out.caption?.layout?.merge!==true;
-   if(!flight||flight.contact.playState==='finished')showValue(previous);
  }
  function draw(out){
+   const message=out.caption?.notice;
+   if(notice.hidden!==!message)notice.hidden=!message;
+   if(message){
+     if(badge.textContent!==message.label)badge.textContent=message.label;
+     if(card.textContent!==message.text)card.textContent=message.text;
+   }
    const {mode,points,transparency=0}=normalize(out.caption?.layout);
    const opacity=String((100-transparency)/100);
    panel.style.opacity=opacity;
    const on=!!out.on,vertical=on&&mode==='sides',top=on&&mode==='top',floating=top||on&&mode==='float';
-   panel.hidden=!on||vertical;
+   if(panel.hidden!==(!on||vertical))panel.hidden=!on||vertical;
    surface.classList.toggle('sideView',vertical);
    surface.classList.toggle('topView',top);
    panel.classList.toggle('floatMeter',floating);
@@ -845,11 +791,11 @@ function pictureLayout(surface){
    const share=out.final&&score!==0?(score>0?100:0):100-pos;
    for(const [i,{node,name,value,fill}] of sides.entries()){
      const gain=gains[i];
-     gain.hidden=!on;
+     if(gain.hidden!==!on)gain.hidden=!on;
      const saved=points[slot(gain.id,mode)];
+     gain.classList.toggle('placed',!!saved||vertical||top);
      position(gain,saved||((vertical||top)&&origin(gain.id,mode)));
-     gain.classList.toggle('midline',top&&!saved);
-     node.hidden=!vertical;
+     if(node.hidden!==!vertical)node.hidden=!vertical;
      node.style.opacity=opacity;
      const n=i?-score:score,level=i?100-share:share;
      const label=(i?out.right:out.left)||(i?'2P':'1P');
@@ -864,17 +810,18 @@ function pictureLayout(surface){
      node.setAttribute('aria-valuetext',status);
      fill.style.height=level+'%';
    }
-   drawShare(out,top,share,score);
+   drawShare(out,share,score);
+   showChanges(out,vertical);
  }
  // Keep the default gain stacks clear of long captions. Explicitly placed
  // stacks stay put even when the wording or size of a subtitle changes.
  function clearCaptions(out){
    const box=get('cast');
-   for(const [i,el] of gains.entries()){
+   for(const el of gains){
      el.style.removeProperty('translate');
      const layout=out.caption?.layout;
      if(layout?.mode==='top')continue;
-     if(!out.gains?.[i]||layout?.points?.[slot(el.id,layout.mode)]||box.hidden||surface.classList.contains('placing'))continue;
+     if(!el.childElementCount||layout?.points?.[slot(el.id,layout.mode)]||box.hidden||surface.classList.contains('placing'))continue;
      const a=el.getBoundingClientRect(),b=box.getBoundingClientRect();
      if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top){
        const top=surface.getBoundingClientRect();

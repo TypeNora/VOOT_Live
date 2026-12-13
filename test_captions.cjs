@@ -43,7 +43,7 @@ function bounds(){
         await page.evaluate(({mode,headline,analysis,detail})=>{
           document.body.classList.toggle('program',mode==='program')
           $('empty').style.display='none'
-          showGains({caption:{x:50,y:100},headline,analysis,detail,gains:mode==='plain'?['','']:['開幕 ＋5','ステージ ＋5'],gainEpoch:1})
+          showGains({on:true,caption:{x:50,y:100,layout:{mode:'bottom',points:{}}},headline,analysis,detail,gains:mode==='plain'?['','']:['＋5：開幕','＋5：ステージ相性'],gainEpoch:1})
         },{mode,headline,analysis,detail})
         const current=await verify(page)
         if(headline==='リングで挟む')assert.equal(current,headline+analysis)
@@ -53,7 +53,7 @@ function bounds(){
   const first=inputs[6][0]
   await page.evaluate(line=>{
     document.body.classList.remove('program')
-    showGains({caption:{x:50,y:100},headline:line,analysis:'',detail:'',gains:['','']})
+    showGains({on:true,caption:{x:50,y:100,layout:{mode:'bottom',points:{}}},headline:line,analysis:'',detail:'',gains:['','']})
   },first)
   const pieces=[await verify(page)]
   for(let n=0;n<38&&pieces.join('')!==first;n++){
@@ -76,7 +76,7 @@ function bounds(){
   for(const width of [1920,960]){
     await obs.setViewportSize({width,height:width*9/16})
     for(const [headline,analysis,detail=''] of inputs){
-      payload={on:true,headline,analysis,detail,gains:['開幕 ＋5','機体相性 ＋5'],left:'バル',right:'テム',score:String(count)}
+      payload={on:true,headline,analysis,detail,gains:['＋5：開幕','＋5：機体相性'],left:'バル',right:'テム',score:String(count)}
       await obs.waitForFunction(s=>document.getElementById('score').textContent===s,payload.score)
       await verify(obs)
     }

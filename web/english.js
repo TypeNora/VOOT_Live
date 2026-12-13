@@ -102,7 +102,7 @@ const EnglishCast=(()=>{
      case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),a+' versus '+b].filter(Boolean).join('. ')+'.',original[1]?'Watch how they use the stage.':''];
      case 'round':return [prefix+'Round '+n+'. '+pick('What’s the opening move?','How will they start?','Who will act first?'), original[1]?outlook():''];
      case 'clock':return [c.seconds+' '+(c.seconds===1?'second':'seconds')+' left.',original[1]?leader+' What can the other side do with the time left?':''];
-     case 'near':return ['They’re in melee range.',''];
+     case 'near':return [battle?.contact?'They’re at point-blank range.':'They’re in melee range.',''];
      case 'last':return ['The last attempt misses.','There’s no time for another one.'];
      case 'danger':return [pick('Neither side can afford a hit.','Both are down to a sliver.','One hit could decide it.'),'Even a glancing hit could be enough.'];
      case 'replay':return ['Who takes round '+n+'?',''];
@@ -144,11 +144,6 @@ const EnglishCast=(()=>{
  }
  function lines(c,battle,original){
    if(!c)return ['',''];
-   if(c.kind==='correction'){
-     const [a,b]=c.sides.map(n=>pilots[machines.indexOf(seriesName(n))]||n);
-     const parts=[a&&'We’re on '+a,b&&'the opponent is '+b,c.stage&&'the stage is '+c.stage.replaceAll('_',' ')].filter(Boolean);
-     return ['Correction. '+cap(parts.join(', '))+'.',''];
-   }
    if(!c.english){
      const lines=make(c,battle,original);
      const i=lines[0]?0:1;
@@ -158,5 +153,5 @@ const EnglishCast=(()=>{
    }
    return c.english;
  }
- return {lines,terms};
+ return {lines,terms,pilot:n=>pilots[machines.indexOf(seriesName(n))]||n};
 })();

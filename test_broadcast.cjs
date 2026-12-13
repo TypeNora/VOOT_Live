@@ -42,7 +42,7 @@ const root=path.resolve(process.argv[2]||'web');
    ok(machines.map(abbreviated).join('/')==='ライデン/シュタ/グリ/テム/テンパチ/バル/エンジェ/スペ/ストライカー/バトラー/コマンダー/サイファー/フェイ/ドル/アジム','abbreviations');
    const select=(id,v)=>{$(id).value=v;$(id).onchange()};
    select('me','テムジン');select('foe','テムジン');select('stage','AIRPORT');
-   ok(results.at(-1).position===50&&$('score').textContent.includes('EVEN'),'even');
+   ok(results.at(-1).position===50&&$('score').textContent==='0点','even');
    select('foe','ライデン');ok(results.at(-1).position>50&&$('panel').dataset.side==='foe','blue');
    select('me','ライデン');select('foe','テムジン');ok(results.at(-1).position<50&&$('panel').dataset.side==='me','red');
    ok(results.at(-1).value===40&&results.at(-1).position===30,'linear gauge');

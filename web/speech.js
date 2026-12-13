@@ -62,6 +62,20 @@ const SpeechOutput=(()=>{
  // A request id and a cancellation signal prevent delayed speech from resuming
  // after a camera change, an impact, a pause or a change of voice.
  let busy=false,queued=null,previewing=false;
+ const volume=el('voiceVolume');
+ const savedVolume=Number(localStorage.getItem('cast-volume')??100);
+ volume.value=Number.isFinite(savedVolume)?savedVolume:100;
+ function showVolume(){
+   const label=volume.value+'%';
+   el('volumePercent').value=label;
+   volume.setAttribute('aria-valuetext',label);
+ }
+ showVolume();
+ volume.oninput=()=>{
+   showVolume();localStorage.setItem('cast-volume',volume.value);
+   if(!volume.valueAsNumber)stop();
+   else if(player)player.volume=volume.valueAsNumber/100;
+ };
  const enabled=()=>voice.checked&&!voice.disabled;
  function current(token){
    if(token!==serial)return false;
@@ -158,6 +172,7 @@ const SpeechOutput=(()=>{
        next();return;
      }
      const u=new SpeechSynthesisUtterance(text);
+     u.volume=volume.valueAsNumber/100;
      u.voice=v;u.lang=v.lang;u.rate=english?1.12:1.5;
      if(el('expressive').checked&&/[！!]/.test(text))u.pitch=1.09;
      u.onstart=()=>{
@@ -194,7 +209,7 @@ const SpeechOutput=(()=>{
  }
  function say(headline,analysis='',preview=false,priority=1){
    // Only an explicit audition can speak with automatic reading switched off.
-   if(voice.disabled||(!preview&&!enabled()))return;
+   if(!volume.valueAsNumber||voice.disabled||(!preview&&!enabled()))return;
    if(busy&&!preview&&!el('expressive').checked){
      // Keep one relevant follow-up. Do not build a backlog of stale calls.
      if(!queued||priority>=queued.priority)queued={headline,analysis,priority};
@@ -239,6 +254,7 @@ const SpeechOutput=(()=>{
          if(!blob.size||task.signal.aborted)throw Error('empty');
          url=URL.createObjectURL(blob);
          const audio=player=new Audio(url);
+         audio.volume=volume.valueAsNumber/100;
          audio.onended=()=>complete(false);
          audio.onerror=()=>complete(true);
          await audio.play();
@@ -266,7 +282,7 @@ const SpeechOutput=(()=>{
    for(const [j,role] of roles.entries())if(!role.disabled)localStorage.setItem(key(j),role.value);
    readyMessage();
  };
- el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。さあ、開幕の選択は？','解説です。最初の一手に注目です。',true);
+ el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。開幕の選択は？','解説です。最初の一手に注目です。',true);
  window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
  ready=refresh();
  return {say,stop,clearPending,reset,reply,setLanguage};

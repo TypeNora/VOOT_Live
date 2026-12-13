@@ -68,7 +68,7 @@ const root=path.resolve(process.argv[2]||'web');
    select(0,'マイン');down(1);
    ok(!inactive()&&roundInfo.selectedMove.label==='マイン'&&latest.analysis.includes('ダウン'),'down during selection');
    confirm('ready');
-   ok(inactive()&&readyMove(0)==='マイン'&&!checkedMoves(0).length&&!latest.gains[0]&&
+   ok(inactive()&&readyMove(0)==='マイン'&&!checkedMoves(0).length&&latest.gains[0]==='−20：機体相性\n＋0：ステージ相性'&&
       /狙って/.test(latest.analysis)&&!/弾|散ら|ヒット|外れ/.test(latest.analysis)&&latest.gainEpoch===untouched[1],'ready only');
    select(0,'マイン');confirm('hit');
    ok(checkedMoves(0).includes('マイン')&&!readyMove(0)&&/ヒット/.test(latest.analysis)&&latest.gains[0].includes('マイン'),'hit without hp loss');
@@ -153,7 +153,7 @@ const root=path.resolve(process.argv[2]||'web');
      resetPair();$('dist').value=dist;sampleBars([90,90]);
      const start=t+.25;
      for(let j=0;j<=duration*4;j++){
-       $('dist').value=gap&&j===10?151:dist;
+       $('dist').value=gap&&j===10?200:dist;
        sampleBars([90,86-4*Math.floor(j/4)],.25);
      }
      ok(t===start+duration,'seconds');
@@ -161,8 +161,8 @@ const root=path.resolve(process.argv[2]||'web');
      ok(lastCall.kind==='recap','recap');
      return headline().includes('いろいろありましたが');
    };
-   ok(!recaps(4.75,120)&&recaps(5,150)&&recaps(5,100),'5s boundary');
-   ok(!recaps(6,151)&&!recaps(6,'')&&!recaps(6,120,true),'no long range or broken exchange');
+   ok(!recaps(4.75,120)&&recaps(5,199.9)&&recaps(5,100),'5s boundary');
+   ok(!recaps(6,200)&&!recaps(6,'')&&!recaps(6,120,true),'no long range or broken exchange');
    let pools=0,variantsTested=0;
    for(const me of machines){
      resetPair(me,me);
@@ -198,7 +198,7 @@ const root=path.resolve(process.argv[2]||'web');
    valid(evaluate(0).match===20&&matchNote(t,evaluate(0)).includes('有利'),'Table A');
    $('swap').click();valid(evaluate(0).match===-20&&matchNote(t,evaluate(0)).includes('バル'),'Table A reversed');$('swap').click();
    $('weapon').value=20;$('weapon').dispatchEvent(new Event('input',{bubbles:true}));
-   valid(evaluate(0).score===40&&latest.gains[0].includes('武装補正 ＋20'),'signed addition');
+   valid(evaluate(0).score===40&&latest.gains[0].includes('＋20：武装補正'),'signed addition');
    for(const seconds of [65,21,20,19,1]){
      $('sec').value=seconds;
      for(const lifeDelta of [-1,1]){
@@ -223,63 +223,39 @@ const root=path.resolve(process.argv[2]||'web');
    $('me').value='バルシリーズ';$('foe').value='ドルドレイ';load(key());
    return val('weapon');
  }),'20');
+ // This exercise is specific to the below-video layout. The upper gauge's
+ // rising labels and reset defaults are covered in test_layout.cjs.
+ await page.click('#detailTab');
+ await page.selectOption('#meterLayout','bottom');
  const obs=await browser.newPage({viewport:{width:1920,height:1080}});
  obs.on('pageerror',e=>errors.push(e.message));
  await obs.route('http://127.0.0.1:18746/**',r=>{
    const url=new URL(r.request().url()).pathname;
-   if(url==='/state')return r.fulfill({json:{on:true,gains:['','']}});
-   return ['/obs.html','/style.css','/battle.js'].includes(url)?r.fulfill({path:root+url}):r.abort();
+   if(url==='/state')return r.fulfill({json:{on:true,gains:['',''],caption:{layout:{mode:'bottom'}}}});
+   return ['/obs.html','/obs.js','/style.css','/battle.js'].includes(url)?r.fulfill({path:root+url}):r.abort();
  });
  await obs.goto('http://127.0.0.1:18746/obs.html');
+ await obs.waitForFunction(()=>!document.getElementById('panel').hidden);
  await obs.evaluate(()=>busy=true);
  for(const p of [page,obs]){
    console.log(await p.evaluate(async()=>{
      const valid=(b,s)=>{if(!b)throw Error(s)};
-     const wait=d=>new Promise(r=>setTimeout(r,d));
-     const left=document.getElementById('gainMe'),right=document.getElementById('gainFoe');
-     const targets=[left,right],paint=s=>targets.forEach(n=>GainLines.draw(n,s));
-     const opacity=n=>+getComputedStyle(n).opacity;
-     const pos=n=>n.getBoundingClientRect().top;
-     const a='機体相性 ＋3',b='ステージ ＋1',c='開幕 ＋2',d='体力差 ＋4';
-     const rect=document.getElementById('screen')?.getBoundingClientRect()??{top:0,height:innerHeight};
-     const mid=rect.top+rect.height/2;
-     paint(a);
-     for(const box of targets){
-       const first=box.firstChild;
-       valid(opacity(first)<.3,'transparent at first');
-       valid(Math.abs(pos(first)+first.offsetHeight/2-mid)<2,'starts at middle');
+
+     const rows=['＋3：機体相性','＋1：ステージ相性','＋2：開幕','＋4：マイン','＋5：ウニ'];
+     for(const box of [document.getElementById('gainMe'),document.getElementById('gainFoe')]){
+       GainLines.draw(box,rows[0],41,1);
+       const first=box.firstChild,size=getComputedStyle(first).fontSize;
+       GainLines.draw(box,rows.join('\n'),41,3);
+       valid(box.childElementCount===5&&first===box.firstChild,'five fixed rows');
+       valid([...box.children].every(n=>!n.getAnimations().length&&getComputedStyle(n).fontSize===size),'no flights or shrinking');
+       GainLines.draw(box,'＋2：近距離\n'+rows.join('\n'),41);
+       valid([...box.children].map(n=>n.textContent).join('\n')===rows.join('\n'),'latest five');
+       GainLines.draw(box,rows[0],42,1);
+       valid(!first.isConnected&&box.childElementCount===1,'round reset');
+       GainLines.draw(box,'');
+       valid(!box.childElementCount,'clear');
      }
-     await wait(170);
-     for(const box of targets)valid(opacity(box.firstChild)>0&&opacity(box.firstChild)<1,'fade in');
-     // Wait for the actual fade, which can start late on a busy renderer.
-     await Promise.all(targets.flatMap(box=>box.firstChild.getAnimations()
-       .filter(a=>a.effect.getKeyframes().some(k=>'opacity' in k)).map(a=>a.finished)));
-     const y=targets.map(n=>pos(n.firstChild));
-     paint([a,b].join('\n'));paint([a,b,c].join('\n'));
-     for(const [i,box] of targets.entries()){
-        const [first,next,last]=box.children;
-        valid(pos(first)===y[i]&&pos(first)>pos(next)&&y[i]>mid,'fall in progress');
-        valid(opacity(first)===1&&opacity(last)<.3,'only animate new text');
-     }
-     await wait(2480);
-     for(const [i,box] of targets.entries()){
-       const [first,next,last]=box.children;
-       valid(pos(first)>y[i]&&pos(next)>pos(last)&&pos(first)>pos(next),'stack up');
-       valid(Math.abs(first.getBoundingClientRect().bottom-box.getBoundingClientRect().bottom)<2,'land at bottom');
-     }
-     const overflow=[b,c,d].join('\n');
-     paint(overflow);await wait(160);paint(overflow);
-     for(const box of targets)valid(box.childElementCount===3&&opacity(box.firstChild)>0&&opacity(box.firstChild)<1,'fade out');
-     await wait(360);
-     for(const box of targets)valid([...box.children].map(n=>n.textContent).join('\n')===overflow&&box.childElementCount===3,'cap and order');
-     for(const box of targets){
-       const prev=box.lastChild;
-       GainLines.draw(box,overflow,42);
-       valid(!prev.isConnected&&opacity(box.firstChild)<.3,'new round resets even identical rows');
-     }
-     paint('');await wait(520);
-     for(const box of targets)valid(!box.childElementCount,'clear');
-     return 'Fall from center, bottom-up pile, fade in/out, no animation restart and max three rows per side passed.';
+     return 'Static rows, fixed font size, round reset and five row limit passed.';
    }));
  }
  assert.deepEqual(errors,[]);
