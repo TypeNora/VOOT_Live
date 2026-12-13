@@ -1,14 +1,26 @@
 # VOOT LIVE の実行方法と IDE での開き方
 
-配信音声の英訳を使うときは、`models/ggml-base.bin` と `runtimes/win-x64` を含めてフォルダーごと使います。GitHub から取得した場合は、[多言語版の ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/tree/main) を `VootLive.csproj` の隣の `models` フォルダーに追加してからビルドします。`攻撃.csv` は `VootLive.exe` の隣に置きます。
+[配布ページ](https://github.com/TypeNora/VOOT_Live/releases/latest) から `VOOT_Live_win-x64.zip` を選ぶと、インストールもビルドも不要です。
 
 まず、手元のフォルダーを確認してください。ZIP の場合は、右クリックして「すべて展開」します。
 
 | 見えているファイル | 操作 |
 | --- | --- |
+| `VOOT_Live_Setup_…_win-x64.msi` | 下の「インストーラーを使う」へ進みます。 |
 | `VootLive.exe` と `web` | 下の「アプリをそのまま使う」へ進みます。 |
 | `VootLive.csproj` と `Program.cs` | 「ソースから実行する」へ進みます。GitHub の「Code → Download ZIP」はこちらです。 |
 | フォルダーがもう一つだけ | その中を開き、上記のどちらがあるか確認します。 |
+
+## インストーラーを使う
+
+1. VOOT LIVE を終了し、MSI を開いて「インストール」を押します。アプリと MSI は未署名です。配布ページで入手元と照合用の SHA-256 を確認できます。
+2. スタートメニューから「VOOT LIVE」または「VOOT LIVE 取扱説明書」を開きます。Edge WebView2 ランタイムが必要です。
+3. インストール先は `%LOCALAPPDATA%\Programs\VOOT LIVE` です。ZIP 版で編集した `攻撃.csv` や `outputs` の相性表は自動では移行されません。必要に応じてバックアップしてからコピーします。
+4. 更新は新しい MSI を開きます。削除は Windows の「設定 → アプリ」から行います。攻撃 CSV、作成した相性表、アプリの設定は残ります。
+
+## 配信音声を英訳する場合
+
+ZIP 版と MSI 版では、[多言語版の ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/tree/main) を `VootLive.exe` の隣に作った `models` フォルダーに入れてください。ソースからビルドする場合は `VootLive.csproj` の隣の `models` に置けます。通常の実況・解説とその英語表示には不要です。
 
 ## アプリをそのまま使う
 
@@ -62,7 +74,7 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 
 | 症状 | 確認すること |
 | --- | --- |
-| exe が見つからない | GitHub の ZIP はソースです。「ソースから実行する」に進みます。 |
+| exe が見つからない | [配布ページ](https://github.com/TypeNora/VOOT_Live/releases/latest) の `VOOT_Live_win-x64.zip` を展開して `VOOT_Live` フォルダーを開きます。「Code → Download ZIP」と「Source code (zip)」は開発用です。 |
 | プロジェクトが見つからない | `Get-ChildItem VootLive.csproj` が成功するフォルダーを開きます。 |
 | NETSDK1045 または .NET 10 が見つからない | SDK の x64 版を入れ、IDE とターミナルを開き直します。`dotnet --list-sdks` で確認します。 |
 | NuGet の復元に失敗 | 通信状態と NuGet のパッケージソースを確認し、`dotnet restore VootLive.csproj` を再実行します。 |

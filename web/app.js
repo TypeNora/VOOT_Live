@@ -2331,9 +2331,8 @@ function writeHistory(at,out,kind){
  const li=document.createElement('li'),btn=document.createElement('button');
  btn.disabled=Playback.local;
  btn.type='button';btn.textContent=stamp(at)+'.'+(Math.floor(at*10+1e-6)%10);btn.title='この場面を再生';
- btn.onclick=()=>{
-   Playback.seek(at);
- };
+ const scoreAtCall=Playback.bookmark(at);
+ btn.onclick=()=>Playback.seek(at,scoreAtCall);
  li.append(btn);
  if(out.headline){
    const strong=document.createElement('strong');strong.textContent=out.headline;li.append(strong);
@@ -2560,12 +2559,16 @@ function gainText(battle,on,held){
    const key=PositionPoints.labels.slice(1).includes(name)?'距離':name.endsWith('を多数展開')?'弾幕':name;
    const n=Opening.round(amount);
    if(!n||!Number.isFinite(n))continue;
-   const side=Number(n<0),id=key+'/'+side;
    const short=label.length>8?label.slice(0,7)+'…':label;
-   const value=short+' ＋'+Math.abs(n);
-   current.set(id,{id,key,side,value,at:t});
+   // The life lead is one score. Mirror just the floating label for the other view.
+   for(const side of key==='体力差'?[0,1]:[Number(n<0)]){
+     const id=key+'/'+side;
+     const value=short+((side?-n:n)>0?' ＋':' −')+Math.abs(n);
+     current.set(id,{id,key,side,value,at:t});
+   }
  }
  if(!held){
+   if(!current.has('体力差/0'))feed.rows=feed.rows.filter(row=>row.key!=='体力差');
    if(feed.correcting!=null){
      feed.rows=feed.rows.filter(row=>row.side!==feed.correcting||current.has(row.id));
      delete feed.correcting;
@@ -2579,7 +2582,12 @@ function gainText(battle,on,held){
    feed.active=current;
  }
  feed.rows=feed.rows.filter(row=>row.at<=t&&t-row.at<4&&!(row.key==='開幕'&&r.timerMoved));
- const sides=[0,1].map(i=>feed.rows.filter(row=>row.side===i).slice(-3));
+ const sides=[0,1].map(i=>{
+   const rows=feed.rows.filter(row=>row.side===i);
+   const hp=rows.find(row=>row.key==='体力差');
+   // Reserve a slot on both sides until the pair expires, even during a burst.
+   return hp&&rows.length>3&&!rows.slice(-3).includes(hp)?[hp,...rows.slice(-2)]:rows.slice(-3);
+ });
  feed.rows=sides.flat();
  return sides.map(group=>group.map(row=>row.value).join('\n'));
 }
@@ -2886,28 +2894,48 @@ window.addEventListener('drop',e=>{
  if(Links.parse(value)){e.preventDefault();acceptURL(value)}
 });
 $('obs').onclick=async()=>{let url=location.origin+'/obs.html';try{await navigator.clipboard.writeText(url);text('obs','コピー済み');setTimeout(()=>text('obs','OBS用URLをコピー'),1800)}catch{prompt('OBS ブラウザソース',url)}};
+// Restore confirmed assessment data only after the player actually arrives.
+// Screenshots, attacks, HIT/finish flags and pending speech never cross a seek.
+function restoreBookmark(frame){
+ if(!frame)return false;
+ if(['me','foe'].some(id=>manual.has(id)&&val(id)!==frame[id])||
+    !$('autoStage').checked&&val('stage')!==frame.stage)return false;
+ for(const id of ['me','foe','stage'])$(id).value=frame[id];
+ Object.assign(roundInfo,{number:frame.number,started:frame.started,start:frame.start,
+   timerMoved:frame.timerMoved,active:!!frame.timerMoved,introduced:true,
+   assessment:{...frame.assessment,pair:frame.assessment.pair?.slice(),live:true}});
+ if(cardReset)cardReset.waiting=false;
+ if(!dirty)load(key());
+ return true;
+}
 window.onYouTubeIframeAPIReady=()=>{if(pending)openVideo(pending,pendingStart)};
-setInterval(()=>{
+function pollPlayback(){
  if(Playback.local){Playback.localFrame();return}
  if(!ready||!vid)return;
  let now=Math.max(0,player.getCurrentTime()||0);
- const seek=Math.abs(t-now)>2||now<t-.4;
+ const jumped=Math.abs(t-now)>2||now<t-.4;
+ const frame=Playback.arrival(now,jumped);
+ const seek=jumped||!!frame;
+ let restored=false;
  const next=screenCardOnly()?null:Links.chapter(vid,now),cut=!screenCardOnly()&&Links.chapter(vid,t)?.[0]!==next?.[0];
  t=now;
  if(seek||cut){
    if(cardReset)cardReset={waiting:true,at:t};
    Playback.onSeek();
+   if(clock)clearRoundReadings();
    life=last=null;stable=0;clearTime();vision.clear();newMatch();
    // The chapter marker can follow its own briefing by a few seconds.
    if(seek||!arena.name||t-arena.cardAt>8){
-     clearReading();clearAutomaticCard(vid);
+     clearReading();
+     restored=restoreBookmark(frame);
+     if(!restored)clearAutomaticCard(vid);
    }
-   if(clock)reset();
  }
- if(seek||cut)applyFloor(arena.name||next?.[1]||'');
+ if((seek||cut)&&!restored)applyFloor(arena.name||next?.[1]||'');
 
  render();
-},250);
+}
+setInterval(pollPlayback,250);
 let rawBars=[0,0];
 // Oratorio Tangram 16:9: compare the colours in the two name ribbons
 // with the filled ends of the two bars. Neither colour denotes a fixed

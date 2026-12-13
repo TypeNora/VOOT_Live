@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.Brand)" Manufacturer="TypeNora" Language="1041" Codepage="932"
+           Version="$(var.Version)" UpgradeCode="$(var.Upgrade)" Scope="perUser" InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="VOOT LIVE セットアップ" Manufacturer="TypeNora" Codepage="932"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="新しいバージョンの VOOT LIVE がすでにインストールされています。"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/TypeNora/VOOT_Live"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="EXISTINGMOVES" Secure="yes">
+      <DirectorySearch Id="MoveFolder" Path="[LocalAppDataFolder]Programs\$(var.Brand)" Depth="0">
+        <FileSearch Id="MoveCsv" Name="攻撃.csv"/>
+      </DirectorySearch>
+    </Property>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsLocal" Name="Programs">
+        <Directory Id="AppFolder" Name="$(var.Brand)">
+          <Directory Id="WebAssets" Name="web"/>
+          <Directory Id="Runtimes" Name="runtimes">
+            <Directory Id="Win64" Name="win-x64"/>
+          </Directory>
+          <Directory Id="Matches" Name="match-data"/>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenu" Name="$(var.Brand)">
+        <Component Id="AppLinks" Guid="*">
+          <Shortcut Id="AppLink" Name="$(var.Brand)" Target="[AppFolder]VootLive.exe" WorkingDirectory="AppFolder" Description="オラタンの対戦実況と解説"/>
+          <Shortcut Id="ManualLink" Name="$(var.Brand) 取扱説明書" Target="[AppFolder]取扱説明書.html" WorkingDirectory="AppFolder"/>
+          <RemoveFolder Id="MenuCleanup" On="uninstall"/>
+          <RemoveFolder Id="RuntimeCleanup" Directory="Runtimes" On="uninstall"/>
+          <RemoveFolder Id="ProgramsCleanup" Directory="ProgramsLocal" On="uninstall"/>
+          <RegistryValue Root="HKCU" Key="Software\TypeNora\$(var.Brand)\Setup" Name="Menu" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Application" Title="$(var.Brand)" Level="1">
+      <ComponentGroupRef Id="AppFiles"/>
+      <ComponentRef Id="AppLinks"/>
+    </Feature>
+    <UIRef Id="WixUI_Common"/>
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="MS UI Gothic" Size="9"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="MS UI Gothic" Size="12"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="MS UI Gothic" Size="10" Bold="yes"/>
+      <TextStyle Id="AppTitle" FaceName="Segoe UI" Size="16" Bold="yes" Red="0" Green="103" Blue="112"/>
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+      <DialogRef Id="ErrorDlg"/>
+      <DialogRef Id="FatalError"/>
+      <DialogRef Id="FilesInUse"/>
+      <DialogRef Id="MsiRMFilesInUse"/>
+      <DialogRef Id="PrepareDlg"/>
+      <DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="ResumeDlg"/>
+      <DialogRef Id="UserExit"/>
+      <Dialog Id="StartSetup" Width="370" Height="253" Title="[ProductName] セットアップ">
+        <Control Id="Name" Type="Text" X="18" Y="12" Width="230" Height="25" NoPrefix="yes" Text="{\AppTitle}[ProductName]"/>
+        <Control Id="Version" Type="Text" X="240" Y="21" Width="112" Height="14" RightAligned="yes" Text="Windows x64    v[ProductVersion]"/>
+        <Control Id="Line1" Type="Line" X="18" Y="43" Width="334" Height="1"/>
+        <Control Id="Title" Type="Text" X="18" Y="56" Width="333" Height="18" Text="{\WixUI_Font_Title}オラタンの対戦映像に実況と解説を重ねます。"/>
+        <Control Id="Intro" Type="Text" X="18" Y="81" Width="334" Height="34" Text="現在のユーザー用にインストールします。スタートメニューにアプリと取扱説明書を追加します。"/>
+        <Control Id="Location" Type="Text" X="18" Y="117" Width="334" Height="14" Text="{\WixUI_Font_Title}インストール先"/>
+        <Control Id="Path" Type="Text" X="18" Y="134" Width="334" Height="28" NoPrefix="yes" Text="[AppFolder]"/>
+        <Control Id="Notes" Type="Text" X="18" Y="167" Width="334" Height="34" Text="起動には Microsoft Edge WebView2 ランタイムが必要です。更新時は VOOT LIVE を閉じてから続けてください。"/>
+        <Control Id="Line2" Type="Line" X="0" Y="211" Width="370" Height="1"/>
+        <Control Id="Install" Type="PushButton" X="183" Y="222" Width="92" Height="20" Default="yes" Text="インストール(&amp;I)">
+          <Publish Event="EndDialog" Value="Return"/>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="282" Y="222" Width="70" Height="20" Cancel="yes" Text="キャンセル">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+      </Dialog>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999"/>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg"/>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg"/>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg"/>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg"/>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg"/>
+      <InstallUISequence>
+        <Show Dialog="StartSetup" Before="ProgressDlg" Condition="NOT Installed AND NOT RESUME AND NOT Preselected"/>
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

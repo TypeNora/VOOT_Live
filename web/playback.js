@@ -5,7 +5,7 @@ const Playback=(()=>{
  const video=el('localPreview'),layer=el('cropLayer');
  const localID='local-window';
  let source=null,picking=false,selected=[null,null],editingSide=0,drag=null,noticeTimer,watch;
- let marks={},generation=0;
+ let marks={},generation=0,session=0,requestedSeek=null;
  const full=()=>({x:0,y:0,w:1,h:1});
  const clamp=n=>Math.min(1,Math.max(0,n));
 
@@ -140,7 +140,7 @@ const Playback=(()=>{
  layer.onpointercancel=endCrop;
  window.addEventListener('resize',()=>{generation++;if(!layer.hidden){drag=null;paint()}});
  function resetMarks(){
-   marks={id:vid,samples:[]};clearTimeout(watch);
+   marks={id:vid,samples:[],recent:[]};session++;requestedSeek=null;clearTimeout(watch);
  }
  function newSource(){
    cardReset=null;
@@ -231,6 +231,7 @@ const Playback=(()=>{
    try{
      player.setPlaybackRate?.(1);
      if(player.seekTo(end,true)===false)throw Error();
+     requestedSeek=null;
      player.playVideo?.();
      note('ライブの最新位置に戻ります。',1900);
      watch=setTimeout(()=>{
@@ -239,11 +240,31 @@ const Playback=(()=>{
      },4500);
    }catch{note('この配信では最新位置に戻れません。')}
  };
- function seek(at){
+ // A history entry pins its own score. Only the few seconds needed for
+ // finding the next pre-swing value have to stay in the rolling buffer.
+ function bookmark(at){
+   if(marks.id!==vid||source)return null;
+   return marks.recent.findLast(row=>row.at<=at+.001)??null;
+ }
+ function remember(result,r){
+   if(!r.assessment||!Number.isFinite(result.score)||result.end.final||r.done||r.replay||r.awaitingStart)return;
+   const recent=marks.recent;
+   while(recent.length>1&&recent[1].at<t-5)recent.shift();
+   const prev=recent.at(-1);
+   if(prev&&prev.at===t)recent.pop();
+   recent.push({session,at:t,score:result.score,number:r.number,start:r.start,started:r.started,timerMoved:r.timerMoved,
+     me:el('me').value,foe:el('foe').value,stage:el('stage').value,
+     assessment:{...r.assessment,score:result.score,pair:r.assessment.pair?.slice()}});
+ }
+ function seek(at,frame=null){
    if(!vid||source||!ready||typeof player?.seekTo!=='function'||!Number.isFinite(at))return;
    const target=Math.max(0,at),from=t,requested=vid;
+   requestedSeek=null;
    try{
      if(player.seekTo(target,true)===false)throw Error();
+     if(frame&&frame.session===session&&marks.id===vid){
+       requestedSeek={target,frame,expires:performance.now()+7000};
+     }
      player.playVideo?.();
    }catch{note('この映像では巻き戻せません。');return}
    clearTimeout(watch);
@@ -256,11 +277,19 @@ const Playback=(()=>{
      }
    },4300);
  }
+ function arrival(now,jumped){
+   if(!requestedSeek)return null;
+   const {target,frame,expires}=requestedSeek;
+   if(performance.now()>expires||marks.id!==vid||frame.session!==session){requestedSeek=null;return null}
+   if(Math.abs(now-target)>(jumped?1.25:.35))return null;
+   requestedSeek=null;
+   return frame;
+ }
  function onSeek(){
    LiveSubtitles.seek();SpeechOutput.stop();
-   marks.samples=[];
+   requestedSeek=null;marks.samples=[];marks.recent=[];
    if(marks.start>t+.5)delete marks.start;
-   if(marks.swing>t+.5)delete marks.swing;
+   if(marks.swing>t+.5){delete marks.swing;delete marks.beforeSwing}
    generation++;
  }
  // Compare only confirmed samples within the same round. A victory's
@@ -275,17 +304,24 @@ const Playback=(()=>{
    status.dataset.time=vid?stamp(t):'';
    const r=roundInfo;
    if(marks.round!==r){
-     marks.round=r;marks.samples=[];
+     marks.round=r;marks.samples=[];marks.recent=[];
      if(r.started&&Number.isFinite(r.start))marks.start=Math.max(0,r.start);
    }
    if(r.started&&marks.start==null&&Number.isFinite(r.start))marks.start=Math.max(0,r.start);
+   if(enabled&&playing&&(fresh||r.assessment?.live))remember(result,r);
    if(enabled&&playing&&fresh&&!r.awaitingStart&&!r.done&&!r.finish&&!r.replay&&!result.held&&!result.end.final&&Number.isFinite(result.score)){
      const scores=marks.samples;
      while(scores.length&&(t-scores[0].t>1.2||t<scores[0].t))scores.shift();
      if(scores.at(-1)?.t!==t){
        const jump=scores.some(prev=>Math.abs(result.score-prev.score)>=largeDrop);
        if(jump){
-         if(marks.swing==null||t-marks.swing>1.2)marks.swing=t;
+         if(marks.swing==null||t-marks.swing>1.2){
+           marks.swing=t;
+           const target=Math.max(0,t-3);
+           marks.beforeSwing=bookmark(target);
+           // A just-opened stream can lack three seconds of history.
+           if(!marks.beforeSwing&&target>=(r.start??0))marks.beforeSwing=marks.recent.find(row=>row.at<t);
+         }
          scores.length=0;
        }
        scores.push({t,score:result.score});
@@ -298,8 +334,9 @@ const Playback=(()=>{
    }
  }
  el('toRound').onclick=()=>seek(marks.start);
- el('toSwing').onclick=()=>seek(marks.swing-3);
- return {clearSamples(){marks.samples=[]},resetMarks,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
+ el('toSwing').onclick=()=>seek(marks.swing-3,marks.beforeSwing);
+ return {clearSamples(){marks.samples=[];marks.recent=[];requestedSeek=null;delete marks.swing;delete marks.beforeSwing},
+   bookmark,arrival,resetMarks,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
    get dual(){return selected.every(Boolean)},
    get local(){return !!source},get editing(){return !layer.hidden},get revision(){return generation}};
 })();

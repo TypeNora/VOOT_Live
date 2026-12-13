@@ -53,3 +53,13 @@
 !/test_layout.cjs
 !/test_toolbar.cjs
 !/test_viewpoint.cjs
+!/installer/
+!/installer/README.md
+!/installer/Build-Zip.ps1
+!/installer/Build-Installer.ps1
+!/installer/VOOTLive.wxs
+!/installer/files.txt
+!/installer/licenses/
+!/installer/licenses/NAudio.txt
+!/installer/licenses/dotnet-extensions.txt
+!/installer/licenses/whisper.cpp.txt

@@ -548,7 +548,7 @@ const GainLines=(()=>{
    const state={text,epoch,rising,next:same?prev.next:0};
    pending.set(holder,state);
    const lines=text?text.split('\n').slice(-3):[];
-   const items=lines.map(line=>({line,key:line.replace(/ ＋[\d.]+$/,'')}));
+   const items=lines.map(line=>({line,key:line.replace(/ [＋−][\d.]+$/,'')}));
    if(rising){rise(holder,items);return}
 
    const children=[...holder.children];

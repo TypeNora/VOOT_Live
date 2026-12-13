@@ -34,6 +34,35 @@ const root=path.resolve(process.argv[2]||'web');
    }});
  });
  await page.goto(pathToFileURL(path.join(root,'index.html')).href);
+ await page.evaluate(()=>{
+   const ok=(v,msg)=>{if(!v)throw Error(msg+' at '+t+' : '+latest.value)};
+   let now=0;
+   $('voice').checked=$('autoTime').checked=$('autoStage').checked=$('guide').checked=false;
+   $('me').value=$('foe').value='テムジン';$('stage').value='AIRPORT';
+   player={getCurrentTime:()=>now,seekTo:s=>{now=s},playVideo(){}};
+   vid='rewind_demo';ready=playing=true;camera={id:vid,told:'テム'};
+   beginRound(2,'unknown',6);roundInfo.timerMoved=true;
+   const read=(time,me,foe)=>{
+     now=t=time;life=last=[me,foe];barTime=t;seen=Date.now();render();return latest.value;
+   };
+   const original=read(10,66,96);
+   writeHistory(10,{headline:'復元対象'},'ordinary');
+   const jump=$('history').querySelector('button');
+   const atTarget=read(12,68,96);read(14.8,70,96);read(15,70,50);
+   ok(!$('toSwing').disabled,'swing');
+   $('toSwing').click();pollPlayback();
+   ok(t===12&&!life&&latest.value===atTarget&&roundInfo.number===2,'swing restore');
+   now=12.3;pollPlayback();ok(latest.value===atTarget,'hold on missing frame');
+   ok(read(13,88,60)>0,'resume fresh life');
+   jump.click();pollPlayback();
+   ok(t===10&&!life&&latest.value===original,'history restore');
+   read(19,82,60);jump.click();$('resetCard').click();pollPlayback();
+   ok(!$('me').value&&!$('stage').value&&!roundInfo.assessment&&latest.value===0,'reset cancels queued restore');
+   read(21,80,50);jump.click();pollPlayback();
+   ok(!roundInfo.assessment&&latest.value===0,'reset invalidates old history');
+   ready=playing=false;vid='';player=null;cardReset=null;resetHistory();Playback.resetMarks();
+   clearRoundReadings();newMatch();
+ });
  const check=await page.evaluate(()=>{
    const ok=(v,msg)=>{if(!v)throw Error(msg+' '+JSON.stringify(latest))};
    $('autoStage').checked=$('autoTime').checked=$('guide').checked=false;

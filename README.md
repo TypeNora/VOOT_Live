@@ -4,7 +4,23 @@
 
 画面上の体力、時間、距離などを読み取るため、配信の画質や演出によって誤差が出ます。
 
-## 初めて使うとき
+## まずは ZIP 版で試す（Windows x64）
+
+**[VOOT LIVE をダウンロード（ZIP 版・インストール不要）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)**
+
+1. `VOOT_Live_win-x64.zip` を右クリックし、**すべて展開** を選びます。
+2. 展開した `VOOT_Live` フォルダーの **VootLive.exe** を開きます。移動するときはフォルダーごと移してください。
+3. **対戦動画** から試合を選ぶか、YouTube の URL を貼り付けて **開く** を押します。
+
+スタートメニューから起動したい方は、[配布ページ](https://github.com/TypeNora/VOOT_Live/releases/latest) の末尾が `.msi` のファイルを開いて **インストール** を押します。ZIP 版と MSI 版はどちらか一つで使えます。
+
+どちらの版も [Microsoft Edge WebView2 ランタイム](https://developer.microsoft.com/microsoft-edge/webview2/) を使います。アプリ本体とインストーラーは未署名です。配布ページの `.sha256` はファイルの照合に使えます。
+
+[取扱説明書](取扱説明書.md) ・ [よくあるトラブル](取扱説明書.md#症状から探す) ・ [音声とデータ](#音声とデータ)
+
+## ソースからビルドする
+
+GitHub の **Code → Download ZIP** と **Source code (zip)** は開発用です。上の配布用 ZIP 版と MSI 版はビルド不要です。
 
 Windows x64、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)、[Microsoft Edge WebView2 ランタイム](https://developer.microsoft.com/microsoft-edge/webview2/) を用意します。ソースを展開し、`VootLive.csproj` のあるフォルダーで PowerShell を開きます。
 
@@ -20,7 +36,7 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 
 `bin/portable/VootLive.exe` を開きます。移動するときは `web` などを含むフォルダーごと移してください。
 
-[取扱説明書](取扱説明書.md) ・ [図入りHTML版](取扱説明書.html) ・ [実行方法と IDE](実行方法とIDEの開き方.md)
+[取扱説明書](取扱説明書.md) ・ [図入りHTML版](取扱説明書.html) ・ [実行方法と IDE](実行方法とIDEの開き方.md) ・ [配布用 ZIP と MSI の作成](installer/README.md)
 
 ## 対戦を表示する
 
@@ -33,6 +49,8 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 7. **OBS表示** で操作部分を隠せます。画面をクリックするか、Esc を押して戻ります。
 
 オラタンの16:9映像ではプレイヤー名の帯と体力バーを色で照合します。映像と合わないときは機体とステージを選び直せます。
+
+体力差の白文字は左右に同時に表示します。自機が30点リードなら左に「体力差 ＋30」、右に「体力差 −30」と出ます。逆転すると符号が入れ替わります。
 
 ## よく使う操作
 
@@ -49,6 +67,8 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 | ステージ相性表を開く | 初回は空のExcelファイルを作成。保存した数値を自動反映 |
 
 巻き戻しは動画と、[巻き戻しが許可されたライブ](https://support.google.com/youtube/answer/9296823?hl=ja)の視聴可能な範囲で使えます。ウィンドウ共有中の再生操作は元のアプリで行います。
+
+「急変の3秒前」や解説履歴の時刻から戻ると、記録があればその場面の評価値を表示します。体力を読み取ると再計算します。「機体・ステージをリセット」を押すと、以前の時刻に戻ってもリセット前の評価値は使いません。
 
 実行ファイル横の `攻撃.csv` で技の読み方や結果別の発言を変更できます。CSV UTF-8 で保存し「詳細設定 → 攻撃を再読み込み」を押してください。
 
