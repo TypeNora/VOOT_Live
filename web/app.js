@@ -564,7 +564,7 @@ function swapView(automatic){
  if(old.tally)roundInfo.tally=old.tally.slice().reverse();
  if(automatic){roundInfo.impactBase=life;roundInfo.moveLife=null;Playback.clearSamples()}
  // Keep the same round and clock when the operator corrects the sides.
- for(const k of ['barIntro','number','start','started','timerMoved','active','full','mark','introduced','dangerCalled','manualNumber','wasDamaged','awaitingStart','readyAt','openingSeconds','openingGuard','previousWinCalled'])roundInfo[k]=old[k];
+ for(const k of ['barIntro','number','start','started','timerMoved','active','full','mark','introduced','dangerCalled','manualNumber','wasDamaged','awaitingStart','readyAt','openingUntil','openingSeconds','openingGuard','previousWinCalled'])roundInfo[k]=old[k];
  if(old.done){
    roundInfo.done=true;
    roundInfo.winner=old.winner==='draw'?'draw':old.winner==='me'?'foe':'me';
@@ -1159,7 +1159,9 @@ function evaluate(diff,seconds=null){
  put(matchLabel,match);put('機体補正',manualMatch);put('武装補正',weapon);put(stageLabel,map);
  const state=conditions();
  const running=roundInfo.timerMoved||timerHasMoved(seconds??remaining());
- if(running)opening.start=0;
+ // The game clock can start before the opening bonus expires, or be hidden.
+ const openingDone=roundInfo.openingUntil!=null?t>=roundInfo.openingUntil:!roundInfo.awaitingStart&&!!running;
+ if(openingDone)opening.start=0;
  const {start}=opening;
  put('開幕',start);
  const band=state.distance==null?roundInfo.distanceBand:PositionPoints.band(state.distance);
@@ -1177,8 +1179,10 @@ function evaluate(diff,seconds=null){
  const battle=Battle.read(state);
  const {factors,sustained}=battle;
  for(const item of factors)if(!sustained.has(item))put(...item);
+ const ruleSeconds=seconds??remaining();
  for(const {k,p,a,b} of rules()){
- let v=k==='sec'?String(remaining()??''):val(k);
+ if(k==='sec'&&!timeWindow(ruleSeconds))continue;
+ const v=k==='sec'?String(ruleSeconds):val(k);
  if(k==='bullets'){
    const names=v.split(/[、,，]/).map(x=>x.trim());
    if(a&&(names.includes(a)||[0,1].some(i=>checkedMoves(i).some(label=>a===(i?'敵':'自')+label))))put(a,p);
@@ -1206,14 +1210,16 @@ function evaluate(diff,seconds=null){
  const end=Comeback.evaluate(raw,lead,seconds,battle.sides,roundInfo.peaks);
  // Take only the time adjustment, before fixed matchup and sustained points.
  const clockRules=items.reduce((total,[name,points])=>name===fields.sec?total+points:total,0);
- const timeBonus=!end.final&&seconds>0?Opening.round(end.score-raw+clockRules):0;
+ const timeBonus=!end.final&&timeWindow(seconds)?Opening.round(end.score-raw+clockRules):0;
  const lifePoints=lead==null?null:live;
+ let movePoints=0;
  // Add fixed contributions after life and time adjustments. A confirmed
  // result (including a draw) still owns the gauge.
  if(!end.final&&seconds!==0){
    end.score+=match;
    // Keep the same entries so the display can recognise temporary moves.
-   for(const item of sustained){items.push(item);end.score+=item[1]}
+   for(const item of sustained){items.push(item);movePoints+=item[1]}
+   end.score+=movePoints;
  }
  const score=Opening.round(end.score);
  const active=items.filter(([label])=>![matchLabel,'機体補正','武装補正',stageLabel].includes(label));
@@ -1222,7 +1228,7 @@ function evaluate(diff,seconds=null){
  if(live&&score*live>0&&!end.reason)parts.unshift(live>0?'自機がリード':'相手がリード');
  const reason=end.final?end.reason:parts.join('　');
  put('体力差',live);
- return {score,reason,...battle,opening,match,weapon,stage,map,start,openEffect,range,contact,band,distance:state.distance,items,scale,end,timeBonus,lifePoints};
+ return {score,reason,...battle,opening,openingDone,match,weapon,stage,map,start,openEffect,range,contact,band,distance:state.distance,items,scale,end,timeBonus,lifePoints,movePoints};
 }
 // Reuse a line for one occurrence, including a rewind to that occurrence.
 // Different occurrences rotate through the pool without rerolling on each frame.
@@ -2022,6 +2028,9 @@ function readRoundReady(visible,pair,num){
  const r=roundInfo;
  if(!visible){
    if(!r.awaitingStart)return false;
+   // Measure from the first frame without the large READY, in video time.
+   // Seeing READY again cancels a brief gap, even during the HUD fill.
+   r.openingUntil??=t+2;
    // A caption or a compression glitch can briefly obscure the word.
    if(t-r.readyAt<.65&&!pair?.every(n=>n>=97)&&
       (num==null||num===(r.openingSeconds??80)))return true;
@@ -2039,6 +2048,7 @@ function readRoundReady(visible,pair,num){
    }
  }
  const live=roundInfo;
+ delete live.openingUntil;
  live.readyAt=t;live.awaitingStart=true;live.full=true;
  if([60,70,80,90].includes(num)){
    live.openingSeconds=num;
@@ -3197,7 +3207,7 @@ function gainText(battle,on,held,pins=[],tickets=[]){
    }
    feed.active=current;
  }
- feed.rows=feed.rows.filter(row=>row.at<=t&&(row.ticket?current.has(row.id):row.pinned||t-row.at<defaultMoveDuration)&&!(row.key==='開幕'&&r.timerMoved));
+ feed.rows=feed.rows.filter(row=>row.at<=t&&(row.ticket?current.has(row.id):row.pinned||t-row.at<defaultMoveDuration)&&!(row.key==='開幕'&&battle.openingDone));
  const sides=[0,1].map(i=>{
    const rows=feed.rows.filter(row=>row.side===i);
    const fixed=[];
@@ -3327,6 +3337,11 @@ function render(){
    text('cardWait',awaitingCard?'再生中の対戦画面を確認中です。':(Playback.dual?'左画面から':'')+todo.join('・')+'を確認中。未判別の項目は手動でも選べます。');
  }
  if(vid&&playing&&!awaitingCard&&!cardReset?.live)readRecordedRound();
+ // A confirmed READY transition also lets play progress without a clock read.
+ if(roundInfo.openingUntil!=null&&t>=roundInfo.openingUntil){
+   roundInfo.awaitingStart=false;
+   roundInfo.timerMoved=true;
+ }
  // No countdown is available in death match. End the opening on the
  // first confirmed damage, or after three seconds of live round footage.
  if(deathMatch()&&roundInfo.started&&!roundInfo.awaitingStart&&!roundInfo.timerMoved&&
@@ -3384,8 +3399,8 @@ function render(){
        result=next;priorScore.score=next.score;priorScore.start=next.openEffect;
      }
    }
-   // Preserve the last reading, but never keep the opening bonus after the clock starts.
-   if(r.timerMoved&&priorScore.start){
+   // Even if the HUD is lost, remove the same opening contribution exactly once.
+   if(result.openingDone&&priorScore.start){
      priorScore.score=Opening.round(priorScore.score-priorScore.start);
      priorScore.start=0;
    }
@@ -3418,7 +3433,8 @@ function render(){
  const top=score>0?left:right;
  const gainPins=[0,0],gainTickets=[];
  const change=changesForBar({epoch:gainEpoch,on:on&&!!vid,left,right,
-   lifePoints:result.lifePoints,timeBonus:result.timeBonus,seconds,
+   lifePoints:result.lifePoints,rangePoints:result.range,movePoints:result.movePoints,
+   timeBonus:result.timeBonus,seconds,
    held:result.held&&!deploymentChanged,finished:result.end.final||r.done||r.replay||r.awaitingStart});
  const intro=on&&vid&&openingForBar(result);
  const bar=intro?{...change,intro}:change;
@@ -3429,7 +3445,7 @@ function render(){
    score:on?(result.end.final?top+' 勝利':score===0?'0点':left+' '+signedPoints(score)):'',
    gainEpoch,gains:gainText(result,on,result.held&&!deploymentChanged,gainPins,gainTickets),reason:on&&analysisOn?reason:'',value:score,on,final:!!result.end.final,
    caption:{...caption.position,...(gainPins.some(Boolean)||gainTickets.length?{gainPins,gainTickets}:{}),
-     ...(bar&&(bar.intro||bar.lifeUntil||bar.timeBonus)?{bar}:{})},position:50-clamped/2
+     ...(bar&&(bar.intro||bar.notices?.length||bar.timeBonus)?{bar}:{})},position:50-clamped/2
  };
  for(const id of ['left','right','score','reason']){
    if($(id).textContent!==out[id])text(id,out[id]);
@@ -3560,7 +3576,7 @@ function restoreBookmark(frame){
     !$('autoStage').checked&&val('stage')!==frame.stage)return false;
  for(const id of ['me','foe','stage'])$(id).value=frame[id];
  Object.assign(roundInfo,{number:frame.number,started:frame.started,start:frame.start,
-   timerMoved:frame.timerMoved,active:!!frame.timerMoved,introduced:true,
+   timerMoved:frame.timerMoved,openingUntil:frame.openingUntil,active:!!frame.timerMoved,introduced:true,
    assessment:{...frame.assessment,pair:frame.assessment.pair?.slice(),live:true}});
  if(cardReset)cardReset.waiting=false;
  if(!dirty)load(key());

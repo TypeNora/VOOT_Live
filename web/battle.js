@@ -371,6 +371,9 @@ const Opening=(()=>{
  return {forMatch,round,names:Object.freeze(names)};
 })();
 
+const timeBonusStart=30;
+const timeWindow=seconds=>Number.isFinite(seconds)&&seconds>0&&seconds<=timeBonusStart;
+
 // The paths below come from the player's list. The coefficients describe
 // accessibility for commentary. They are neither damage values nor win rates.
 const Comeback=(()=>{
@@ -468,17 +471,16 @@ const Comeback=(()=>{
    if(diff===0)return {score:seconds===0?0:raw};
    const behind=diff<0?0:1,sign=Math.sign(diff),gap=Math.abs(diff);
    const side=sides[behind],other=sides[1-behind];
-   const {known,ease,choice}=options(side,other,gap);
    const who=behind?'相手':'自機';
    const missed=lastMiss(side,seconds);
    if(missed||seconds===0)return {score:sign*100,behind,final:true,missed:!!missed,
      reason:missed?who+'の最後の攻めが届かず':'時間切れ'};
-   if(!Number.isFinite(seconds)||seconds<0||!known||gap<2||seconds>=80)return {score:raw};
-   // Ease into the last 30 counts, then accelerate. Recompute from the current
-   // situation each frame so pausing / changing playback speed never costs points.
-   const early=.045*Math.min(1,(80-seconds)/50);
-   const late=Math.max(0,1-seconds/30);
-   const pressure=early+.955*late*(.58+.42*late);
+   if(!timeWindow(seconds)||gap<2)return {score:raw};
+   const {known,ease,choice}=options(side,other,gap);
+   if(!known)return {score:raw};
+   // Start gently at 30 and increase the weight only as the clock runs down.
+   const late=1-seconds/timeBonusStart;
+   const pressure=.045+.955*late*(.58+.42*late);
    const reach=Math.max(ease,choice&&peaks[behind]>=gap ? .8:0);
    const difficulty=(1-reach)*.65+.35*gap/(gap+12);
    const scale=.34+.55*difficulty;
@@ -487,7 +489,7 @@ const Comeback=(()=>{
    const score=sign*Math.min(99.99,sign*start+(100-sign*start)*weight);
    const reason=!choice?who+'は逆転の手が限られる':
      choice.kind==='melee'&&side.inMelee!==true?who+'は接近が必要':who+'は残り時間が少ない';
-   return {score,behind,choice:choice?.label,reason:seconds<30?reason:''};
+   return {score,behind,choice:choice?.label,reason};
  }
  return {evaluate,options,identify,explain,prepare,category,moves};
 })();
@@ -612,45 +614,64 @@ const GainLines=(()=>{
  return {draw,limit};
 })();
 
-// Keep numeric contributions independent of the label beside the total.
-// Absolute deadlines let OBS join at any point without replaying a notice.
+// Each notice uses an absolute expiry so the preview and OBS stay in sync.
+// A burst can reserve one row per reason, never a backlog of old hits.
 function meterChanges(){
  const duration=1500;
  let previous=null,change={};
- return function next({epoch,on,left,right,lifePoints,timeBonus,seconds,held,finished},now=Date.now()){
+ return function next({epoch,on,left,right,lifePoints,rangePoints=0,movePoints=0,timeBonus,seconds,held,finished},now=Date.now()){
    if(!on||finished){
      previous=null;change={};return null;
    }
    const same=previous&&previous.epoch===epoch&&previous.left===left&&previous.right===right;
    if(!same)change={};
-   if(held&&same)return change;
-   const points=Number.isFinite(lifePoints)?Opening.round(lifePoints):null;
-   const hit=same&&points!=null&&previous.points!=null&&points!==previous.points;
-   if(hit)change={...change,lifeDelta:Opening.round(points-previous.points),lifeUntil:now+duration};
-   const timed=Number.isFinite(seconds)&&seconds>0&&Number.isFinite(timeBonus);
-   const boost=timed?timeBonus:0,late=timed&&seconds<=30;
-   if(boost!==change.timeBonus||change.late!==late||hit&&change.timeUntil>now){
-     // Reserve the next slot for time when both change at once. Countdown
-     // ticks can refresh the value but must not keep the white row alive.
-     const start=Math.max(now,change.lifeUntil||0);
-     const restart=hit||!change.timeUntil||start>=change.timeUntil||late!==change.late;
-     const timeUntil=boost?(restart?start+duration:change.timeUntil):0;
-     change={...change,timeBonus:boost,late,timeUntil};
+   if(change.notices?.at(-1)?.until<=now)change={...change,notices:[]};
+   if(held&&same){
+     if(change.timeBonus&&!timeWindow(seconds))change={...change,timeBonus:0,timeUntil:0};
+     return change;
    }
-   previous={epoch,left,right,points:points??(same?previous.points:null)};
+   const points=Number.isFinite(lifePoints)?Opening.round(lifePoints):null;
+   const life=same&&points!=null&&previous.points!=null?Opening.round(points-previous.points):0;
+   const moves=same?Opening.round(movePoints-previous.movePoints):0;
+   const distance=same?Opening.round(rangePoints-previous.rangePoints):0;
+   // Compare each hit with the preceding sample, including changes under five.
+   previous={epoch,left,right,points:points??(same?previous.points:null),rangePoints,movePoints};
+   const hit=Math.abs(life)>=5;
+   const updated=hit||moves||distance;
+   if(updated){
+     const rows=new Map();
+     for(const row of change.notices||[])if(row.until>now)rows.set(row.reason,row);
+     if(hit)rows.set('体力補正',{reason:'体力補正',points:life});
+     if(moves)rows.set('持続技補正',{reason:'持続技補正',points:moves});
+     if(distance)rows.set('距離補正',{reason:'距離補正',points:distance});
+     const notices=[];
+     for(const row of rows.values()){
+       const until=notices.length?notices.at(-1).until+duration:row.until??now+duration;
+       notices.push({...row,until});
+     }
+     change={...change,notices};
+   }
+   const boost=timeWindow(seconds)&&Number.isFinite(timeBonus)?timeBonus:0;
+   if(boost!==change.timeBonus||updated&&change.timeUntil>now){
+     // Updating a running countdown changes its value, not its display duration.
+     const start=Math.max(now,change.notices?.at(-1)?.until||0);
+     const restart=updated||!change.timeUntil||start>=change.timeUntil;
+     const timeUntil=boost?(restart?start+duration:change.timeUntil):0;
+     change={...change,timeBonus:boost,timeUntil};
+   }
    return change;
  };
 }
 
 function meterNotice(change,now=Date.now()){
- const {lifeDelta,lifeUntil=0,timeBonus,late,timeUntil=0}=change||{};
- if(lifeUntil>now&&Number.isFinite(lifeDelta))
-   return {reason:'体力補正',line:gainLabel('体力補正',lifeDelta),until:lifeUntil};
+ const row=change?.notices?.find(item=>item.until>now);
+ if(row)return {reason:row.reason,line:gainLabel(row.reason,row.points),until:row.until};
+ const {timeBonus,timeUntil=0}=change||{};
  if(timeBonus&&timeUntil>now)
    return {reason:'時間補正',line:gainLabel('時間補正',timeBonus),until:timeUntil};
  const opening=change?.intro?.find(item=>item.until>now);
  if(opening)return {reason:opening.reason,line:'',until:opening.until};
- return {reason:late&&timeBonus?'時間補正':'',line:'',until:0};
+ return {reason:timeBonus?'時間補正':'',line:'',until:0};
 }
 
 function gainLabel(name,n){
@@ -757,6 +778,49 @@ function pictureLayout(surface){
      clearCaptions(lastFrame);
    },Math.max(0,until-Date.now()));
  }
+ // Show only the interval that changed colour. The total, captions and
+ // final share update immediately, even when another hit arrives mid-fill.
+ const reserve=document.createElement('i');
+ reserve.className='reservedGain';
+ reserve.setAttribute('aria-hidden','true');
+ const red=get('bar'),reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+ red.after(reserve);
+ const hold=250,fillTime=240;
+ let previous=null,pending=null;
+ function cancelReserve(){
+   pending?.animation.cancel();
+   pending=null;
+ }
+ function previewShare(out,mode,share){
+   const last=previous;
+   const {gainEpoch,left,right,stageLabel}=out;
+   const enabled=out.on&&!out.final&&!reduced.matches&&!surface.classList.contains('placing');
+   previous=enabled?{mode,share,gainEpoch,left,right,stageLabel}:null;
+   if(!enabled||!last||last.mode!==mode||last.gainEpoch!==gainEpoch||
+      last.left!==left||last.right!==right||last.stageLabel!==stageLabel){
+     cancelReserve();return;
+   }
+   if(last.share===share)return;
+   const vertical=mode==='sides',blue=share<last.share;
+   // Combine successive gains during the white hold without extending it.
+   // A reversal starts from the last score, never from the old preview.
+   if(pending&&(pending.blue!==blue||pending.animation.currentTime>=hold))cancelReserve();
+   const from=pending?.from??last.share;
+   const delta=Math.abs(share-from);
+   if(delta<.25)return; // Below half a point, a timer tick can be subpixel noise.
+   const base=vertical?sides[Number(blue)].fill:red;
+   if(reserve.previousElementSibling!==base)base.after(reserve);
+   reserve.style.setProperty('--start',(vertical?(blue?100-from:from):Math.min(from,share))+'%');
+   reserve.style.setProperty('--size',delta+'%');
+   reserve.style.transformOrigin=vertical?'top':blue?'left':'right';
+   if(pending)return;
+   const axis=vertical?'scaleY':'scaleX';
+   const animation=reserve.animate([
+     {opacity:1,transform:axis+'(1)'},{opacity:1,transform:axis+'(0)'}
+   ],{delay:hold,duration:fillTime,fill:'backwards'});
+   pending={animation,blue,from};
+   animation.onfinish=()=>{if(pending?.animation===animation)pending=null};
+ }
  function drawShare(out,share,score){
    const side=score>0?'me':score<0?'foe':'even';
    if(panel.dataset.side!==side)panel.dataset.side=side;
@@ -811,6 +875,7 @@ function pictureLayout(surface){
      fill.style.height=level+'%';
    }
    drawShare(out,share,score);
+   previewShare(out,mode,share);
    showChanges(out,vertical);
  }
  // Keep the default gain stacks clear of long captions. Explicitly placed

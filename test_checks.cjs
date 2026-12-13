@@ -38,6 +38,7 @@ function read(file){
   },{moves,tables});
   const done=async()=>{await page.waitForFunction(()=>['pass','fail'].includes(document.getElementById('openChecks').dataset.result))};
   await done();
+  assert.equal(await page.textContent('#openChecks'),'デバッグ 合格');
   assert.equal(await page.textContent('#checkTotal'),'8 / 8 項目が合格',await page.textContent('#checkRows'));
   for(const width of [940,1080,1280,1440]){
    await page.setViewportSize({width,height:720});
@@ -45,11 +46,13 @@ function read(file){
   }
   await page.click('#openChecks');
   assert.ok(await page.isVisible('#checkDialog'));
+  assert.equal(await page.textContent('#checkTitle'),'デバッグ用の自動テスト');
   await page.evaluate(()=>{
    $('me').value='ライデン';$('foe').value='テムジン';window.edits=[];
    window.badState=true;receive({moveRows:[]});
   });
   await page.click('#rerunChecks');await done();
+  assert.equal(await page.textContent('#openChecks'),'デバッグ 要確認');
   assert.equal(await page.locator('#checkRows [data-result=fail]').count(),2);
   assert.match(await page.textContent('#checkRows'),/攻撃.csv が空です/);
   await page.evaluate(moves=>{

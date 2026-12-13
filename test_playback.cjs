@@ -63,6 +63,40 @@ const root=path.resolve(process.argv[2]||'web');
    ready=playing=false;vid='';player=null;cardReset=null;resetHistory();Playback.resetMarks();
    clearRoundReadings();newMatch();
  });
+ await page.evaluate(()=>{
+   const ok=(v,msg)=>{if(!v)throw Error(msg+' at '+t+' '+JSON.stringify([latest.value,latest.gains,roundInfo.openingUntil]))};
+   $('voice').checked=$('guide').checked=$('autoStage').checked=false;
+   $('autoTime').checked=true;
+   $('me').value='バルシリーズ';$('foe').value='テムジン';$('stage').value='AIRPORT';
+   $('match').value=$('map').value=0;
+   vid='ready_cutoff';playing=true;
+   const verify=(shown,where)=>{
+     render();
+     ok(latest.value===(shown?-25:-20),where+' points');
+     ok(latest.gains.join().includes('：開幕')===shown,where+' overlay');
+     ok($('gainFoe').textContent.includes('：開幕')===shown,where+' visible row');
+     ok(latest.gains.every(s=>s.includes('機体相性')),where+' base points');
+   };
+   for(const mode of ['timed','hidden','death']){
+     $('timeMode').value=mode==='death'?'death':'timed';
+     clearRoundReadings();newMatch();t+=10;
+     const num=mode==='timed'?80:null;
+     readRoundReady(true,[0,0],num);verify(true,mode+' ready');
+     t+=.8;readRoundReady(false,[100,100],num);verify(true,'brief gap');
+     t+=.25;readRoundReady(true,[100,100],num);verify(true,'visible again');
+     t+=.75;const off=t;readRoundReady(false,[100,100],num);
+     if(mode!=='hidden'){life=last=[100,100];seen=Date.now();barTime=t}
+     if(mode==='timed'){autoSec=79;autoAt=Date.now();clockTime=t}
+     verify(true,mode+' first hidden');
+     if(mode==='timed')ok(roundInfo.timerMoved,'clock already running');
+     t=off+1.999;verify(true,mode+' just before cutoff');
+     playing=false;verify(true,mode+' paused');playing=true;
+     t=off+2;verify(false,mode+' cutoff');
+     clearRoundReadings();t+=20;verify(false,mode+' no revival during dropout');
+   }
+   $('timeMode').value='auto';playing=false;vid='';resetHistory();Playback.resetMarks();
+   clearRoundReadings();newMatch();
+ });
  const check=await page.evaluate(()=>{
    const ok=(v,msg)=>{if(!v)throw Error(msg+' '+JSON.stringify(latest))};
    $('autoStage').checked=$('autoTime').checked=$('guide').checked=false;

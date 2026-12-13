@@ -268,7 +268,7 @@ const Playback=(()=>{
    while(recent.length>1&&recent[1].at<t-5)recent.shift();
    const prev=recent.at(-1);
    if(prev&&prev.at===t)recent.pop();
-   recent.push({session,at:t,score:result.score,number:r.number,start:r.start,started:r.started,timerMoved:r.timerMoved,
+   recent.push({session,at:t,score:result.score,number:r.number,start:r.start,started:r.started,timerMoved:r.timerMoved,openingUntil:r.openingUntil,
      me:el('me').value,foe:el('foe').value,stage:el('stage').value,
      assessment:{...r.assessment,score:result.score,pair:r.assessment.pair?.slice()}});
  }

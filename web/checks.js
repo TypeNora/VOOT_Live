@@ -21,9 +21,15 @@
    const x=Opening.forMatch(a,b,'sample',{sample:{[a]:2,[b]:5}});
    const y=Opening.forMatch(b,a,'sample',{sample:{[a]:2,[b]:5}});
    const flash=meterChanges();
-   const state={on:true,epoch:1,left:a,right:b,seconds:20,lifePoints:1,timeBonus:5};
-   flash(state,0);
-   const hit=flash({...state,lifePoints:13},100);
+   const state={on:true,epoch:1,left:a,right:b,seconds:30,lifePoints:1,timeBonus:5};
+   const early={...state,seconds:31};
+   flash(early,0);
+   if(meterNotice(flash({...early,lifePoints:5},10),10).reason)return false;
+   const pair=flash({...early,lifePoints:5,rangePoints:-2,movePoints:3},20);
+   if(meterNotice(pair,20).line!=='＋3：持続技補正'||meterNotice(pair,1520).line!=='−2：距離補正')return false;
+   const finalSeconds=meterChanges();
+   finalSeconds(state,50);
+   const hit=finalSeconds({...state,lifePoints:13},100);
    const life=meterNotice(hit,100),clock=meterNotice(hit,1600);
    return life.reason==='体力補正'&&life.line==='＋12：体力補正'&&clock.reason==='時間補正'&&
      clock.line==='＋5：時間補正'&&!meterNotice(hit,3100).line&&
@@ -66,7 +72,7 @@
    if(rerun.disabled)return;
    rerun.disabled=true;
    button.dataset.result='busy';
-   button.textContent='確認中…';
+   button.textContent='デバッグ 確認中';
    el('checkTotal').textContent='確認中…';
    const list=el('checkRows');
    list.replaceChildren();
@@ -101,7 +107,7 @@
    const total=rows.length-skips;
    el('checkTotal').textContent=(total-failures)+' / '+total+' 項目が合格'+(skips?'（任意 '+skips+' 件）':'');
    button.dataset.result=failures?'fail':'pass';
-   button.textContent=failures?'動作 要確認':'動作 合格';
+   button.textContent=failures?'デバッグ 要確認':'デバッグ 合格';
    rerun.disabled=false;
  }
  button.onclick=()=>{dialog.showModal();if(!button.dataset.result)run()};

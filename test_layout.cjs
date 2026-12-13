@@ -155,6 +155,25 @@ const root=path.resolve(process.argv[2]||'web');
  await obs.waitForFunction(()=>document.querySelector('#panel .track').getAttribute('aria-valuetext')==='バルバドス −76.42点');
  assert.equal(await obs.locator('#leadPoints').textContent(),'−76.42点');
 
+ // OBS uses the same reserve interval as the preview. Freeze it while white.
+ const afterReady=payload;
+ payload={...payload,position:78.21,value:-56.42,score:'バルバドス −56.42点'};
+ await obs.waitForFunction(()=>{
+   const anim=document.querySelector('.track>.reservedGain')?.getAnimations()[0];
+   if(!anim)return false;
+   anim.pause();anim.currentTime=100;return true;
+ });
+ const white=await obs.locator('.track>.reservedGain').evaluate(el=>{
+   const box=el.getBoundingClientRect(),track=el.parentElement.getBoundingClientRect();
+   return [(box.x-track.x)/track.width,box.width/track.width,getComputedStyle(el).backgroundColor,getComputedStyle(el).opacity];
+ });
+ assert(Math.abs(white[0]-.1179)<.001&&Math.abs(white[1]-.1)<.001);
+ assert.deepEqual(white.slice(2),['rgb(255, 255, 255)','1']);
+ assert.equal(await obs.locator('#leadPoints').innerText(),'−56.42点');
+ await obs.locator('#panel').screenshot({path:'verification/gauge-reserved.png'});
+ payload=afterReady;
+ await obs.waitForFunction(()=>document.querySelector('#leadPoints').textContent==='−76.42点');
+ await obs.waitForFunction(()=>!document.querySelector('.reservedGain').getAnimations().length);
  const verifyReason=async(p,reason,label)=>{
    const result=await p.evaluate(()=>{
      const q=s=>document.querySelector(s);
@@ -182,7 +201,7 @@ const root=path.resolve(process.argv[2]||'web');
  const markers='＋20：機体相性\n＋3：ステージ相性\n＋2：機体補正\n＋5：中距離\n＋3：マイン';
  const now=Date.now();
  payload={...payload,position:76.65,value:-53.30,score:'バルバドス −53.3点',gains:[markers,''],caption:{...payload.caption,gainPins:[4,0],bar:{
-   lifeDelta:23.12,lifeUntil:now+1500,timeBonus:-5.25,timeUntil:now+3000,late:true
+   notices:[{reason:'体力補正',points:23.12,until:now+1500}],timeBonus:-5.25,timeUntil:now+3000
  }}};
  await obs.waitForFunction(()=>document.querySelector('.meterNames .meterNote').textContent==='体力補正');
  assert.equal(await verifyReason(obs,'体力補正','＋23.12：体力補正'),'−53.3点');
@@ -198,6 +217,12 @@ const root=path.resolve(process.argv[2]||'web');
  await obs.waitForFunction(()=>!document.querySelector('.gainChange'));
  assert.equal(await verifyReason(obs,'時間補正'),'−53.3点');
  assert.deepEqual(await obs.locator('#gainMe>div').allTextContents(),markers.split('\n'));
+ for(const [reason,points,label] of [['持続技補正',-5,'−5：持続技補正'],['距離補正',10,'＋10：距離補正']]){
+   payload.caption.bar={notices:[{reason,points,until:Date.now()+1500}]};
+   await obs.waitForFunction(r=>document.querySelector('.meterNames .meterNote').textContent===r,reason);
+   assert.equal(await verifyReason(obs,reason,label),'−53.3点');
+   assert(await obs.locator('.gainChange').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
  delete payload.caption.bar;
  payload={...payload,headline:'ここで一気にリードを広げました。',analysis:'残りは42秒。時間も味方につけたいですね。',caption:{...payload.caption,x:50,y:100,gainPins:[4,1]},gains:['＋10：機体相性\n＋5：中距離\n＋2：機体補正\n＋1：武装補正\n＋9：マイン','＋3：ステージ相性\n＋1：ウニ']};
  await obs.waitForFunction(()=>document.querySelectorAll('#gainMe>.pinned').length===4&&
@@ -331,7 +356,37 @@ const root=path.resolve(process.argv[2]||'web');
  });
  await settle();assert.deepEqual(await filters(),['none','brightness(0.82)','none','none']);
 
- assert.equal(await page.locator('#mergeBar,.mergePiece,.reservedGain').count(),0);
+ assert.equal(await page.locator('#mergeBar,.mergePiece').count(),0);
+ await page.evaluate(()=>{
+   const ok=(value,msg)=>{if(!value)throw Error('reserve: '+msg)};
+   const band=document.querySelector('.reservedGain'),rail=$('bar').parentElement;
+   const sample=(share,mode='top',extra={})=>caption.draw({...latest,position:100-share,value:2*share-100,
+       caption:{layout:{mode}},on:true,final:false,gainEpoch:801,...extra});
+   const animation=()=>band.getAnimations()[0];
+   const bounds=(start,size)=>{
+     const r=rail.getBoundingClientRect(),b=band.getBoundingClientRect();
+     ok(Math.abs(b.x-r.x-start*r.width/100)<1&&Math.abs(b.width-size*r.width/100)<1,'interval '+start+' / '+size);
+   };
+   for(const mode of ['top','float','bottom']){
+     sample(40,mode);ok(!animation(),'reset on mode or epoch');
+     sample(55,mode);
+     const a=animation();a.pause();a.currentTime=100;bounds(40,15);
+     sample(60,mode);ok(animation()===a,'same burst');bounds(40,20);
+     a.currentTime=370;bounds(50,10);
+     sample(30,mode);
+     const b=animation();ok(b!==a,'reversal');b.pause();b.currentTime=100;bounds(30,30);
+     b.currentTime=370;bounds(30,15);
+     b.finish();ok(getComputedStyle(band).opacity==='0','filled');
+     sample(50,mode);sample(60,mode,{final:true});ok(!animation(),'cancel on result');
+   }
+   sample(50,'sides');sample(60,'sides');
+   ok(animation()&&band.closest('#sideMe'),'left vertical');
+   sample(35,'sides');ok(animation()&&band.closest('#sideFoe'),'right vertical');
+   sample(45,'sides',{on:false});ok(!animation(),'disabled');
+   sample(50);sample(54);sample(56,'top',{gainEpoch:802});ok(!animation(),'new round');
+   sample(50);sample(65);sample(70,'top',{right:'別の機体'});ok(!animation(),'new machine');
+   caption.draw(latest);
+ });
  const statusAt=(pair,seconds)=>page.evaluate(({pair,seconds})=>{
    life=pair;seen=autoAt=Date.now();barTime=clockTime=t;autoSec=seconds;render();
    const rail=$('bar').parentElement;
@@ -346,7 +401,10 @@ const root=path.resolve(process.argv[2]||'web');
  assert(Math.abs(flipped[4]-(50+flipped[0]/2))<.001);
  assert(!flipped[5].includes('体力差'));
  await settle();assert.deepEqual(await filters(),['brightness(0.82)','none','none','none']);
- await statusAt([52,82],42);await verifyReason(page,'体力補正','−4：体力補正');
+ await page.waitForFunction(()=>!document.querySelector('.gainChange'));
+ const small=await statusAt([52,82],42);
+ assert.equal(small[0],-30);assert.equal(small[1],'');
+ assert.equal(await page.locator('.gainChange').count(),0);
  await statusAt([52,68],42);await verifyReason(page,'体力補正','＋14：体力補正');
  const tie=await statusAt([52,52],42);
  assert.equal(await verifyReason(page,'体力補正','＋16：体力補正'),'0点');

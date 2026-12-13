@@ -12,14 +12,16 @@ for(const name of [...Durability.names,'バルシリーズ']){
   let prior=0;
   for(let t=80;t>=0;t--){
     const next=calc(name,t);
-    assert.ok(next.score<prior,name+' '+t);
+    if(t>30)assert.equal(next.score,-20,name+' no early weighting at '+t);
+    else assert.ok(next.score<prior,name+' '+t);
     prior=next.score;
     assert.equal(Comeback.evaluate(20,20,t,[foe,{name}]).score,-prior,'reversed '+name);
     if(t>0)assert.ok(prior>-100&&!next.final);
   }
   assert.equal(prior,-100);
   const strength=t=>calc(name,t).score;
-  assert.ok(strength(30)-strength(29)>strength(31)-strength(30));
+  assert.equal(strength(30.01),-20);
+  assert.ok(strength(30)<strength(31)&&strength(29)<strength(30));
   assert.equal(Comeback.evaluate(6,0,14,[foe,{name}]).score,6);
   assert.equal(Comeback.evaluate(6,0,0,[foe,{name}]).score,0);
 }

@@ -297,6 +297,9 @@ aside{scroll-padding-top:50px}
  transition:filter .24s ease-out;box-shadow:1px 0 0 #12172a80
 }
 #panel[data-side=foe] #bar,#panel[data-side=me] .track:before,.sideMeter.trailing .sideFill{filter:brightness(.82)}
+.reservedGain{position:absolute;pointer-events:none;background:#fff;opacity:0}
+.track>.reservedGain{inset-block:0;left:var(--start);width:var(--size)}
+.sideTrack>.reservedGain{inset-inline:0;bottom:var(--start);height:var(--size)}
 .track .zero{
  position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);width:clamp(2px,.25cqw,5px);
  background:linear-gradient(#fff 19%,transparent 19% 81%,#fff 81%);filter:drop-shadow(0 0 1px #00112a);
@@ -679,7 +682,7 @@ body.obs.topView{--classic:min(100vw,133.333333vh)}
 .snapLine{position:absolute;background:#95ffea;pointer-events:none;z-index:6;box-shadow:0 0 3px #051720}
 .snapLine.x{top:0;bottom:0;width:1px}
 .snapLine.y{left:0;right:0;height:1px}
-#openChecks{min-width:6.6em;font-size:12px}
+#openChecks{min-width:9.2em;font-size:12px;white-space:nowrap}
 #openChecks[data-result=pass],#checkRows [data-result=pass]{color:var(--accent)}
 #openChecks[data-result=fail],#checkRows [data-result=fail]{color:#ffbe74}
 #checkDialog{width:min(490px,95vw);max-height:90vh;overflow:auto;background:#111d2a;color:#f1f6fa;border:1px solid #415b72;border-radius:13px;padding:20px}

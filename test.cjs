@@ -16,7 +16,11 @@ console.log(await p.evaluate(()=>{
  $('save').click();load(key());
  const before=evaluate(null);autoTime.checked=false;
  Object.assign($('sec'),{value:3});$('mine').value=2;$('bullets').value='敵マイン';$('dist').value=50;$('motion').value='歩き';$('gauge').value='撃てる';
- const after=evaluate(10);reset();
+ const after=evaluate(10);
+ add({k:'sec',a:'1',b:'60',p:6});
+ const clockPoints=seconds=>evaluate(10,seconds).items.filter(([name])=>name===fields.sec).reduce((sum,[,n])=>sum+n,0);
+ if(clockPoints(31)!==0||clockPoints(30)!==6||clockPoints(3)!==10)throw Error('time rule window');
+ reset();
  // Table A -20, life +10, manual and stage +1, other rules +1.
  if(before.score!==-24||after.match!==-20||after.score!==-8)throw Error(JSON.stringify({before,after}));
  return [before,after,parseURL('https://youtube.com/live/I8DW4i2XQAw?si=foo')];
