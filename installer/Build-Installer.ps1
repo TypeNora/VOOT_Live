@@ -45,8 +45,9 @@ $components=foreach($name in $paths){
  $id[7]=($id[7] -band 15) -bor 128
  $id[8]=($id[8] -band 63) -bor 128
  $guid=[guid]::new([byte[]]$id[0..15])
- $csv=$name -eq '攻撃.csv'
- $extra=if($csv){'Permanent="yes" Condition="NOT EXISTINGMOVES"'}else{''}
+ $property=@{'攻撃.csv'='EXISTINGMOVES';'機体相性.csv'='EXISTINGMATCHUPS';'機体評価.csv'='EXISTINGRANGES';'状況評価.csv'='EXISTINGSITUATIONS'}[$name]
+ $csv=$null -ne $property
+ $extra=if($csv){'Permanent="yes" Condition="NOT '+$property+'"'}else{''}
  $cleanup=if(!$groups[$dir] -and !$csv){$groups[$dir]=$true;'<RemoveFolder Id="Clean'+$dir+'" On="uninstall"/>'}else{''}
  $path=$name.Replace('/','\')
  @"

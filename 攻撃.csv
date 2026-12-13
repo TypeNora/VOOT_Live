@@ -1,84 +1,84 @@
-﻿機体,技名,読み方,種類,英語名,HIT,MISS,READY
-共通,前ビ,まえビ,移動攻撃,Forward beam,,,
-共通,前スラ,まえスラ,移動攻撃,Forward slide,,,
-共通,斜めスラ,ななめスラ,移動攻撃,Diagonal slide,,,
-共通,近接,,近接,Melee,,,
-ライデン,大バズ,,攻撃,Huge Bazuuka,,,
-ライデン,しゃがバズ,,攻撃,Crouch Bazuuka,,,
-ライデン,高速レーザー,,攻撃,Quick Laser,,,
-ライデン,レーザー,,攻撃,Quick Laser,,,
-ライデン,ネット,,攻撃,Laser Net,,,
-ライデン,バックスラグラボム,,移動攻撃,Back Slide Ground Bomb,,,
-ライデン,Vレーザー,ブイレーザー,攻撃,V Laser,,,
-ライデン,脱衣,だつい,強化,Armor Purge,,,
-シュタインボック,メロン,,攻撃,Melon,,,
-シュタインボック,大メロン,,攻撃,Big Melon,,,
-シュタインボック,Wレーザー,ダブルレーザー,攻撃,Double Laser,,,
-シュタインボック,高速近接,,近接,Quick Melee,,,
-グリスボック,ミニ核,,攻撃,Mini Nuke,,,
-グリスボック,S核,エスかく,攻撃,S Nuke,,,
-グリスボック,マクロス,,攻撃,Macross,,,
-グリスボック,マラカス,,攻撃,Maracas,,,
-グリスボック,サメ,,攻撃,Shark,,,
-テムジン,サーフィンラム,,攻撃,Surfing Ram,,,
-テムジン,メガスピンソード,,攻撃,Mega Spin Sword,,,
-テムジン,バスター,,攻撃,Buster,,,
-テムジン,空前ボム,くうまえボム,攻撃,Air Dash Bomb,,,
-テムジン,スライドRW,スライドライトウェポン,移動攻撃,Sliding Right Weapon,,,
-10／80SP,グライディングラム,,攻撃,Gliding Ram,,,
-バルシリーズ,ラピッド,,攻撃,Rapid Laser,,,
-バルシリーズ,リフレ,,攻撃,Reflect Laser,,,
-バルシリーズ,高速近接,,近接,Quick Melee,,,
-バルシリーズ,エビ燕,エビつばめ,攻撃,Ebi Tsubame,,,
-バルシリーズ,デルタエンド,,攻撃,Delta End,,,
-バルシリーズ,ブラックホール,,攻撃,Black Hole,,,
-バルシリーズ,ウニ,,弾幕,Urchin,,,
-バルシリーズ,マイン,,弾幕,Mine,,,
-バルシリーズ,ハウス（攻撃）,ハウス,攻撃,Offensive House,,,
-バルシリーズ,ハウス（防御）,ハウス,防御,Defensive House,,,
-バルシリーズ,バルカン,,攻撃,Vulcan,,,
-バルシリーズ,セクシーマイン,,攻撃,Sexy Mine,,,
-エンジェラン,双竜,,攻撃,Twin Dragons,,,
-エンジェラン,大氷柱,,攻撃,Giant Icicle,,,
-エンジェラン,エクロージョンモード,,強化,Eclosion Mode,,,
-エンジェラン,ブレス竜,ブレスりゅう,攻撃,Breath Dragon,,,
-スペシネフ,大玉,,攻撃,Large Orb,,,
-スペシネフ,小玉,,攻撃,Small Orb,,,
-スペシネフ,鬼火,,攻撃,Will-o’-the-wisp,,,
-スペシネフ,大鎌,おおがま,攻撃,Great Scythe,,,
-スペシネフ,真鎌,しんがま,攻撃,True Scythe,,,
-スペシネフ,特攻,とっこう,攻撃,Charge,,,
-スペシネフ,デスモード,,強化,Death Mode,,,
-アファームドST,ハイパー化,,強化,Hyper Mode,,,
-アファームドST,置きグレ,おきグレ,攻撃,Placed Grenade,,,
-アファームドST,ライダーパンチ,,近接,Rider Punch,,,
-アファームドST,サッカーボム,,攻撃,Soccer Bomb,,,
-アファームドST,空前グレ,くうまえグレ,移動攻撃,Air Dash Grenade,,,
-アファームドBT,ハイパー化,,強化,Hyper Mode,,,
-アファームドBT,LT竜巻,エルティーたつまき,攻撃,LT Tornado,,,
-アファームドBT,サッカーボム,,攻撃,Soccer Bomb,,,
-アファームドBT,ライダーキック,,近接,Rider Kick,,,
-アファームドC,ハイパー化,,強化,Hyper Mode,,,
-アファームドC,サッカーボム,,攻撃,Soccer Bomb,,,
-アファームドC,ライダーキック,,近接,Rider Kick,,,
-アファームドC,ジャンプ縦カッター,ジャンプたてカッター,攻撃,Jumping Vertical Cutter,,,
-サイファー,バックスラCW,バックスラセンター,移動攻撃,Back Slide Center Weapon,,,
-サイファー,SLC,エスエルシー,攻撃,SLC,,,
-サイファー,空中近接,くうちゅうきんせつ,近接,Air Melee,,,
-サイファー,RTCW,アールティーセンター,攻撃,RT Center Weapon,,,
-サイファー,高速近接,,近接,Quick Melee,,,
-サイファー,変形,へんけい,強化,Transformation,,,
-フェイイェンKn,近接耐性発動,,強化,Melee Resistance,,,
-フェイイェンKn,ハイパー化,,強化,Hyper Mode,,,
-ドルドレイ,投げ,,近接,Throw,,,
-ドルドレイ,バーナー,,攻撃,Burner,,,
-ドルドレイ,ドリル,,攻撃,Drill,,,
-ドルドレイ,クロー,,攻撃,Claw,,,
-ドルドレイ,ドリル特攻,ドリルとっこう,攻撃,Drill Charge,,,
-ドルドレイ,CD特攻,シーディーとっこう,攻撃,CD Charge,,,
-ドルドレイ,巨大化,きょだいか,強化,Giant Mode,,,
-ドルドレイ,メガスピンドリル,,攻撃,Mega Spin Drill,,,
-ドルドレイ,ちらし,,攻撃,Scatter,,,
-アジム,ABOホールド,エービーオーホールド,攻撃,ABO Hold,,,
-アジム,ボム,,攻撃,Bomb,,,
-アジム,バキュラ,,攻撃,Bakyura,,,
+﻿機体,技名,読み方,種類,英語名,HIT,MISS,READY,持続点
+共通,前ビ,まえビ,移動攻撃,Forward beam,,,,
+共通,前スラ,まえスラ,移動攻撃,Forward slide,,,,
+共通,斜めスラ,ななめスラ,移動攻撃,Diagonal slide,,,,
+共通,近接,,近接,Melee,,,,
+ライデン,大バズ,,攻撃,Huge Bazuuka,,,,
+ライデン,しゃがバズ,,攻撃,Crouch Bazuuka,,,,
+ライデン,高速レーザー,,攻撃,Quick Laser,,,,
+ライデン,レーザー,,攻撃,Quick Laser,,,,
+ライデン,ネット,,攻撃,Laser Net,,,,1
+ライデン,バックスラグラボム,,移動攻撃,Back Slide Ground Bomb,,,,3
+ライデン,Vレーザー,ブイレーザー,攻撃,V Laser,,,,
+ライデン,脱衣,だつい,強化,Armor Purge,,,,10
+シュタインボック,メロン,,攻撃,Melon,,,,5
+シュタインボック,大メロン,,攻撃,Big Melon,,,,5
+シュタインボック,Wレーザー,ダブルレーザー,攻撃,Double Laser,,,,
+シュタインボック,高速近接,,近接,Quick Melee,,,,
+グリスボック,ミニ核,,攻撃,Mini Nuke,,,,1
+グリスボック,S核,エスかく,攻撃,S Nuke,,,,5
+グリスボック,マクロス,,攻撃,Macross,,,,
+グリスボック,マラカス,,攻撃,Maracas,,,,
+グリスボック,サメ,,攻撃,Shark,,,,
+テムジン,サーフィンラム,,攻撃,Surfing Ram,,,,
+テムジン,メガスピンソード,,攻撃,Mega Spin Sword,,,,
+テムジン,バスター,,攻撃,Buster,,,,
+テムジン,空前ボム,くうまえボム,攻撃,Air Dash Bomb,,,,
+テムジン,スライドRW,スライドライトウェポン,移動攻撃,Sliding Right Weapon,,,,
+10／80SP,グライディングラム,,攻撃,Gliding Ram,,,,
+バルシリーズ,ラピッド,,攻撃,Rapid Laser,,,,
+バルシリーズ,リフレ,,攻撃,Reflect Laser,,,,
+バルシリーズ,高速近接,,近接,Quick Melee,,,,
+バルシリーズ,エビ燕,エビつばめ,攻撃,Ebi Tsubame,,,,
+バルシリーズ,デルタエンド,,攻撃,Delta End,,,,5
+バルシリーズ,ブラックホール,,攻撃,Black Hole,,,,3
+バルシリーズ,ウニ,,弾幕,Urchin,,,,1
+バルシリーズ,マイン,,弾幕,Mine,,,,1
+バルシリーズ,ハウス（攻撃）,ハウス,攻撃,Offensive House,,,,1
+バルシリーズ,ハウス（防御）,ハウス,防御,Defensive House,,,,1
+バルシリーズ,バルカン,,攻撃,Vulcan,,,,1
+バルシリーズ,セクシーマイン,,攻撃,Sexy Mine,,,,3
+エンジェラン,双竜,,攻撃,Twin Dragons,,,,5
+エンジェラン,大氷柱,,攻撃,Giant Icicle,,,,5
+エンジェラン,エクロージョンモード,,強化,Eclosion Mode,,,,5
+エンジェラン,ブレス竜,ブレスりゅう,攻撃,Breath Dragon,,,,1
+スペシネフ,大玉,,攻撃,Large Orb,,,,5
+スペシネフ,小玉,,攻撃,Small Orb,,,,1
+スペシネフ,鬼火,,攻撃,Will-o’-the-wisp,,,,5
+スペシネフ,大鎌,おおがま,攻撃,Great Scythe,,,,
+スペシネフ,真鎌,しんがま,攻撃,True Scythe,,,,
+スペシネフ,特攻,とっこう,攻撃,Charge,,,,
+スペシネフ,デスモード,,強化,Death Mode,,,,デスモード
+アファームドST,ハイパー化,,強化,Hyper Mode,,,,
+アファームドST,置きグレ,おきグレ,攻撃,Placed Grenade,,,,1
+アファームドST,ライダーパンチ,,近接,Rider Punch,,,,
+アファームドST,サッカーボム,,攻撃,Soccer Bomb,,,,
+アファームドST,空前グレ,くうまえグレ,移動攻撃,Air Dash Grenade,,,,
+アファームドBT,ハイパー化,,強化,Hyper Mode,,,,
+アファームドBT,LT竜巻,エルティーたつまき,攻撃,LT Tornado,,,,1
+アファームドBT,サッカーボム,,攻撃,Soccer Bomb,,,,
+アファームドBT,ライダーキック,,近接,Rider Kick,,,,
+アファームドC,ハイパー化,,強化,Hyper Mode,,,,
+アファームドC,サッカーボム,,攻撃,Soccer Bomb,,,,
+アファームドC,ライダーキック,,近接,Rider Kick,,,,
+アファームドC,ジャンプ縦カッター,ジャンプたてカッター,攻撃,Jumping Vertical Cutter,,,,
+サイファー,バックスラCW,バックスラセンター,移動攻撃,Back Slide Center Weapon,,,,
+サイファー,SLC,エスエルシー,攻撃,SLC,,,,
+サイファー,空中近接,くうちゅうきんせつ,近接,Air Melee,,,,
+サイファー,RTCW,アールティーセンター,攻撃,RT Center Weapon,,,,
+サイファー,高速近接,,近接,Quick Melee,,,,
+サイファー,変形,へんけい,強化,Transformation,,,,変形
+フェイイェンKn,近接耐性発動,,強化,Melee Resistance,,,,
+フェイイェンKn,ハイパー化,,強化,Hyper Mode,,,,3
+ドルドレイ,投げ,,近接,Throw,,,,
+ドルドレイ,バーナー,,攻撃,Burner,,,,
+ドルドレイ,ドリル,,攻撃,Drill,,,,1
+ドルドレイ,クロー,,攻撃,Claw,,,,1
+ドルドレイ,ドリル特攻,ドリルとっこう,攻撃,Drill Charge,,,,
+ドルドレイ,CD特攻,シーディーとっこう,攻撃,CD Charge,,,,
+ドルドレイ,巨大化,きょだいか,強化,Giant Mode,,,,10
+ドルドレイ,メガスピンドリル,,攻撃,Mega Spin Drill,,,,
+ドルドレイ,ちらし,,攻撃,Scatter,,,,
+アジム,ABOホールド,エービーオーホールド,攻撃,ABO Hold,,,,
+アジム,ボム,,攻撃,Bomb,,,,1
+アジム,バキュラ,,攻撃,Bakyura,,,,1

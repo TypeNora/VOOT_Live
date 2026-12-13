@@ -2,7 +2,6 @@
 <header><strong><em>◢</em> VOOT <b>LIVE</b></strong><form id="urlform"><input id="url" placeholder="YouTube の動画・ライブ・チャンネル・再生リストの URL" required><button class="main">開く</button></form><button id="windowSource" type="button" title="このPCの別ウィンドウの映像だけを表示">ウィンドウ選択</button><button id="channel" title="再生リスト「対戦参考」から選ぶ">対戦動画</button><button type="button" id="expandVideo" aria-pressed="false" aria-controls="settingsRail" title="右の設定と履歴を閉じ、映像を広げます">映像を拡大</button><button id="obs">OBS用URLをコピー</button></header>
 <main><article>
 <div id="screen"><div id="player"></div><video id="localPreview" muted playsinline disablepictureinpicture hidden></video>
-<button id="screenLayout" type="button" aria-pressed="false" aria-controls="screen" title="映像上の字幕とゲージの位置を調整">配置を編集</button>
 <div id="cropLayer" tabindex="0" hidden aria-label="対戦画面の左上から右下までドラッグ。Escで取り消し"><div id="cropBox" class="selectedRegion" data-side="0" data-label="1P" hidden></div><div id="cropBox2" class="selectedRegion" data-side="1" data-label="2P" hidden></div></div><div id="empty"><em>◢</em><h1>対戦を実況する</h1>YouTube の URL を貼り付けるか、ウィンドウを選択してください。<p>オラタン 5.66　／　16:9、4:3、左右分割に対応</p></div><div id="gainMe" class="gains" aria-label="自機の加点"></div><div id="gainFoe" class="gains" aria-label="相手の加点"></div><div class="captionBounds" id="captionBounds"><div id="cast" hidden tabindex="0" title="ドラッグで移動。矢印キーで微調整" aria-label="実況と解説の字幕" aria-live="polite" aria-atomic="true"><div id="captionSample" hidden>字幕をドラッグして移動</div><h2 id="headline"></h2><div id="detail"></div><div id="analysis"></div></div></div></div>
 <div id="toolSpace"><div id="controlBar">
 <div id="playbackTools">
@@ -13,6 +12,7 @@
 <span id="status">待機中</span>
 <div id="controls"><select id="language" aria-label="実況・解説の言語" title="実況と解説の言語"><option value="ja">日本語</option><option value="en">English</option></select>
 <button id="programMode" type="button" title="映像と字幕、評価ゲージを表示。画面クリックで戻る">OBS表示</button>
+<button id="screenLayout" type="button" aria-pressed="false" aria-controls="screen" title="映像上の字幕・加点・評価ゲージをまとめて移動">配置を編集</button>
 <button id="moveCaption" aria-pressed="false" aria-controls="cast" title="字幕をドラッグして移動。矢印キーで微調整">字幕を移動</button><label title="実況の字幕を表示"><input type=checkbox id="commentary" checked> 実況</label><label title="解説の字幕を表示"><input type=checkbox id="insight" checked> 解説</label><label title="字幕の表示に関係なく、実況と解説を両方読み上げます"><input type=checkbox id="voice" checked> 読み上げ</label><label title="感嘆表現（おおっ！ など）。次の発言から反映します"><input type=checkbox id="expressive" aria-label="感嘆表現"> <span class="long">感嘆表現</span><span class="short">感嘆</span></label><label title="収録解説を優先"><input type=checkbox aria-label="収録解説を優先" id="guide" checked> <span class="long">収録解説を優先</span><span class="short">収録優先</span></label></div>
 </div></div>
 <div id="playbackNote" role="status" hidden></div>
@@ -58,7 +58,8 @@
 <div class="line"><label><input type=checkbox id="autoTime" checked> 残り時間を自動認識</label><small id="roundStatus"></small></div>
 <details id="pointControls"><summary>評価点を編集</summary>
 <p id="diagram"></p>
-<small>ダイヤは体力差や残り時間にかかわらず表Aの点数をそのまま使います。＋は自機、−は相手に加点します。ステージ補正の空欄は自動です。</small>
+<button type="button" id="viewDiagram">機体相性表を開く</button>
+<small>機体相性は体力差や残り時間にかかわらず、相性表の点数をそのまま使います。＋は自機、−は相手に加点します。ステージ補正の空欄は自動です。</small>
 <div class="grid"><label>機体補正（点）<input id="match" type=number step=any placeholder="0"></label><label>ステージ補正（点）<input id="map" type=number step=any placeholder="自動"></label></div>
 <div class="grid"><label>武装補正（点）<input id="weapon" type=number step=any placeholder="未設定" aria-describedby="weaponHelp"></label><label>ゲージ変動の倍率<input id="hp" type=number min=0 step=any value=1></label></div>
 <small id="weaponHelp">武装補正は全ステージ共通です。「保存」で両方向に登録し、視点を入れ替えると符号が反転します。</small>
@@ -108,11 +109,16 @@
 <button type="button" id="resetCaption" title="字幕だけを映像の下中央に戻す">字幕だけ初期位置に戻す</button>
 <small id="layoutHint" role="status"></small>
 </section>
+<section id="scoreOptions" aria-label="評価基準">
+<div class="layoutActions"><button type="button" id="openDiagram">機体相性表を開く</button><button type="button" id="refreshScores">評価基準を再読み込み</button></div>
+<small>本体と同じ場所の「機体相性.csv」「機体評価.csv」「状況評価.csv」で、機体相性、開幕・距離、状況別の点数を変更できます。</small>
+<small id="scoreStatus" role="status">標準の評価基準を使用中</small>
+</section>
 <button type="button" id="showLaunchPoints" aria-expanded="false" aria-controls="launchScores">持続の評価値一覧</button>
 <div id="launchScores" hidden>
 <small>金色の持続ボタンは、使った側に4秒間、表の点数をそのまま加えます。体力差や残り時間による補正はかかりません。発動条件を満たさないときは0点です。</small>
 <table aria-label="持続の基本点"><thead><tr><th>機体</th><th>基本点と技名</th></tr></thead><tbody></tbody></table>
-<small>脱衣と巨大化は手動のみ。マインとウニは合わせて1点です。HITで二重には加点しません。</small>
+<small>脱衣と巨大化は手動のみ。マインとウニが重なるときは高い方だけを加点します。HITで二重には加点しません。</small>
 </div>
 <section id="soundOptions" aria-label="音声設定">
 <div class="speechGrid"><label for="voiceEngine">読み上げソフト</label><select id="voiceEngine">
@@ -128,7 +134,7 @@
 <label title="このPCで翻訳します。音声の送信や録音ファイルの保存は行いません。"><input type="checkbox" id="translateStream" disabled> 配信の日本語音声を英語字幕に（試用）</label>
 <small id="streamState" role="status">YouTube の再生中に使えます。英訳中は自動実況と読み上げを休止します。</small></section>
 <section id="moveOptions"><h3>攻撃の編集</h3>
-<p>VootLive.exe と同じ場所の「攻撃.csv」を編集し、CSV UTF-8 で保存してください。</p>
+<p>本体と同じ場所の「攻撃.csv」をCSV UTF-8で保存します。「持続点」が空欄か0なら通常攻撃、正の数なら4秒間その点数を加算します。デスモードと変形は条件名を残すと状況に応じて加点します。</p>
 <button type="button" id="refreshMoves">攻撃を再読み込み</button>
 <small id="moveStatus" role="status">標準の攻撃を使用中</small></section>
 <section id="matrixRow" hidden>
@@ -147,6 +153,20 @@
 <section id="journal"><div class="line"><h3>解説履歴 <span id="entries">0</span></h3><button id="clearHistory" disabled>履歴を消す</button></div>
 <p id="emptyHistory">実況と解説がここに残ります。時刻を押すとその場面に戻れます。</p>
 <ol id="history" aria-label="実況と解説の履歴"></ol></section></div></main>
+<dialog id="diagramDialog" aria-labelledby="diagramTitle">
+<div class="line"><h3 id="diagramTitle">機体相性表</h3><span id="diagramSource"></span><button type="button" id="closeDiagram">閉じる</button></div>
+<div class="diagramPick">
+<label>自機<select id="diagramMe"></select></label>
+<button type="button" id="diagramSwap" aria-label="表の自機と相手を入れ替え">⇄</button>
+<label>相手<select id="diagramFoe"></select></label>
+<button type="button" id="currentPair">現在の対戦</button>
+<output id="diagramScore" aria-live="polite"></output>
+</div>
+<div id="diagramKey">行が自機、列が相手です。数字を選ぶと両機の相性と自機の評価点を確認できます。
+<span class="plus">有利</span><span class="even">互角</span><span class="minus">不利</span></div>
+<div id="diagramScroll"><table id="diagramTable" aria-label="自機から見た機体相性"></table></div>
+<small>評価点 ＝（自機の相性値 − 相手の相性値）× 10　　この表で機体を選んでも、実況中の設定は変わりません。</small>
+</dialog>
 <dialog id="library" aria-labelledby="libraryTitle"><div class="line"><h3 id="libraryTitle">対戦動画を選択</h3><button id="closeLibrary">閉じる</button></div>
 <input id="searchVideos" type="search" placeholder="機体名や動画タイトルで絞り込み" aria-label="動画を検索">
 <small id="libraryStatus" role="status"></small><div id="videos"></div></dialog>

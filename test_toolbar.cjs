@@ -24,6 +24,12 @@ const path=require('node:path'),{pathToFileURL}=require('node:url');
    const before=await positions();await page.click('#moveCaption');
    assert.equal(await page.textContent('#moveCaption'),'完了');assert.deepEqual(await positions(),before);
    await page.click('#moveCaption');assert.deepEqual(await positions(),before);
+   assert.equal(await page.locator('#controls #screenLayout').count(),1);
+   assert.equal(await page.locator('#screen #screenLayout').count(),0);
+   await page.click('#screenLayout');
+   assert.equal(await page.textContent('#screenLayout'),'配置を完了');assert.deepEqual(await positions(),before);
+   await page.click('#screenLayout');
+   assert.equal(await page.textContent('#screenLayout'),'配置を編集');assert.deepEqual(await positions(),before);
    const size=await page.evaluate(()=>{
     const box=$('controlBar'),overlap=[...box.querySelectorAll('button,select,label')].filter(e=>e.offsetWidth&&Math.abs(e.getBoundingClientRect().top+e.offsetHeight/2-box.getBoundingClientRect().top-box.offsetHeight/2)>2);
     return [innerWidth,box.clientWidth,box.scrollWidth,overlap.length,$('status').clientWidth,document.documentElement.scrollWidth,document.querySelector('.track').offsetHeight];

@@ -29,7 +29,7 @@ dotnet tool install wix --tool-path obj\msi-tools --version 5.0.2
 
 - 出力は `obj/msi/release-1.0.0/` の MSI と `.msi.sha256` です。
 - インストール先は `%LOCALAPPDATA%\Programs\VOOT LIVE` です。ユーザー単位のインストールのため、全ユーザー向けの検査項目 ICE91 のみ除外しています。
-- `-TestBuild` を付けると検証専用の `VOOT LIVE InstallerCheck` を作れます。新規インストール、上位版への更新と削除を確認します。編集した攻撃 CSV と相性表は残ります。
+- `-TestBuild` を付けると検証専用の `VOOT LIVE InstallerCheck` を作れます。新規インストール、上位版への更新と削除を確認します。編集した4つのCSVとステージ相性表は残ります。
 - ZIP 版と MSI 版は未署名です。署名を付ける場合は、署名後の配布物で照合用の SHA-256 を作り直します。
 
 ## 3. 同梱するライブラリの表記

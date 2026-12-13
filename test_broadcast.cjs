@@ -86,6 +86,8 @@ const root=path.resolve(process.argv[2]||'web');
    step(71,[90,100],9);ok(out().value<at29&&!out().final,'pressure');
    step(79,[70,98],1);ok(!out().final,'in play');
    step(80,[70,98],0);step(80.3,[70,98],0);
+   ok(!out().final,'unconfirmed zero');
+   finishByTime(life);render();
    ok(out().value===-100&&out().position===100&&out().score==='スペシネフ 勝利','time up');
    for(let i=0;i<4;i++)step(86+i*.25,[100,100],80);
    ok(out().value===-2&&!out().final,'end cleared');

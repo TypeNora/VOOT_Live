@@ -23,6 +23,9 @@ web/stages.js
 web/style.css
 web/vision.js
 攻撃.csv
+機体相性.csv
+機体評価.csv
+状況評価.csv
 使い方.txt
 実行方法とIDEの開き方.md
 取扱説明書.html

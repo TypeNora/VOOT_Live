@@ -44,6 +44,10 @@
 !/LiveTranslation.cs
 !/MoveSource.cs
 !/攻撃.csv
+!/機体相性.csv
+!/機体評価.csv
+!/状況評価.csv
+!/test_scores.cjs
 !/web/card-names.js
 !/取扱説明書.html
 !/取扱説明書.md

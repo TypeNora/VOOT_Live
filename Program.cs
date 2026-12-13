@@ -106,6 +106,9 @@ class Live : Form {
  if(doc.RootElement.TryGetProperty("readMoves",out var moves)&&moves.ValueKind==JsonValueKind.True){
    core.PostWebMessageAsJson(MoveSource.Read());return;
  }
+ if(doc.RootElement.TryGetProperty("readScores",out var scores)&&scores.ValueKind==JsonValueKind.True){
+   core.PostWebMessageAsJson(MoveSource.ReadScores());return;
+ }
  if(doc.RootElement.TryGetProperty("peak",out var command)){
  var reply=await voicePeak.HandleAsync(command.Clone());
  if(reply!=null&&!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(reply);

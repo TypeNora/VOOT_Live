@@ -143,7 +143,7 @@ const root=path.resolve(process.argv[2]||'web');
  assert.equal(await obs.locator('#gainMe').evaluate(el=>getComputedStyle(el).flexDirection),'column');
  payload.caption.layout.transparency=0;
  payload={...payload,final:false,on:true,left:'バルバドス',right:'ライデン',headline:'',analysis:'',detail:'',position:88.21,value:-76.42,gains:['',''],gainEpoch:92};
- await obs.waitForFunction(()=>document.querySelector('#leadPoints').textContent==='＋76.42点');
+ await obs.waitForFunction(()=>document.querySelector('#leadPoints').textContent==='−76.42点');
  payload={...payload,position:76.65,value:-53.30,gains:['体力差 ＋23.12','']};
  await obs.waitForFunction(()=>document.querySelector('.reservedGain').getAnimations().length>0);
  const preview=await obs.evaluate(()=>{
@@ -152,10 +152,25 @@ const root=path.resolve(process.argv[2]||'web');
    const r=band.getBoundingClientRect(),t=track.getBoundingClientRect();
    return [(r.left-t.left)/t.width,r.width/t.width,getComputedStyle(band).opacity,document.querySelector('#leadPoints').textContent];
  });
- assert(Math.abs(preview[0]-.1179)<.001&&Math.abs(preview[1]-.1156)<.001&&preview[2]==='1'&&preview[3]==='＋76.42点',JSON.stringify(preview));
+ assert(Math.abs(preview[0]-.1179)<.001&&Math.abs(preview[1]-.1156)<.001&&preview[2]==='1'&&preview[3]==='−76.42点',JSON.stringify(preview));
  await obs.locator('#panel').screenshot({path:'verification/gauge-reserved.png'});
+ payload={...payload,caption:{...payload.caption,gainPins:[4,1]},gains:['機体相性 ＋10\n中距離 ＋5\n機体補正 ＋2\n武装補正 ＋1\n体力差 ＋9','ステージ ＋3\n体力差 −9']};
+ await obs.waitForFunction(()=>document.querySelectorAll('#gainMe>.pinned').length===4);
+ assert(await obs.evaluate(()=>{
+   for(const a of document.getAnimations())a.finish();
+   const nodes=[...document.querySelectorAll('#gainMe>.pinned')];
+   return nodes.every((n,i)=>getComputedStyle(n).opacity==='1'&&n.getBoundingClientRect().bottom<=innerHeight&&n.getBoundingClientRect().left>innerWidth*.22&&
+     (!i||nodes[i-1].getBoundingClientRect().bottom<=n.getBoundingClientRect().top+.1))&&
+     document.querySelector('#gainFoe>.pinned').textContent==='ステージ ＋3';
+ }));
  payload.on=false;await obs.waitForSelector('#panel',{state:'hidden'});
  assert.equal(await obs.locator('.reservedGain').evaluate(n=>n.getAnimations().length),0);
+ payload.caption.layout.mode='bottom';
+ for(const [value,position,label] of [[-112,100,'−112点'],[-.5,50.25,'−0.5点'],[0,50,'互角'],[.5,49.75,'＋0.5点'],[112,0,'＋112点']]){
+   payload={...payload,on:true,value,position,gains:['','']};
+   await obs.waitForFunction(label=>document.querySelector('#leadPoints').textContent===label,label);
+   assert.equal(await obs.locator('.track').evaluate(el=>parseFloat(el.style.getPropertyValue('--red-share'))),100-position);
+ }
  await obs.close();
  await page.selectOption('#meterLayout','top');await page.click('#editLayout');
  // A previous floating gauge or a moved bottom stack must not displace the top layout.
@@ -191,7 +206,7 @@ const root=path.resolve(process.argv[2]||'web');
    const bounds=$('screen').getBoundingClientRect(),target=$('bar').parentElement.getBoundingClientRect().top;
    return ['gainMe','gainFoe'].flatMap((id,side)=>{
      const el=$(id);
-     GainLines.draw(el,'体力差 ＋26\n近距離 ＋2\nダイヤ ＋1',901);
+     GainLines.draw(el,'体力差 ＋26\nマイン ＋2\nウニ ＋1\nバルカン ＋1\nハウス ＋1',901);
      return [...el.children].map(row=>{
        const [a]=row.getAnimations(),{delay,duration}=a.effect.getTiming();
        a.pause();
@@ -206,14 +221,14 @@ const root=path.resolve(process.argv[2]||'web');
      });
    });
  });
- assert.equal(moves.length,6);
+ assert.equal(moves.length,10);
  for(const {side,start,mid,hold,fade,end,target,x,y} of moves){
    assert(Math.abs(start.y+start.h/2-y)<1&&Math.abs(start.x-x)<5,JSON.stringify({side,start,x,y}));
    assert(start.y>mid.y&&mid.y>hold.y&&hold.opacity===1&&fade.opacity>0&&fade.opacity<1&&end.opacity===0);
    for(const p of [mid,hold,fade,end])assert(Math.abs(p.x-start.x)<.1&&Math.abs(p.h-start.h)<.1);
    for(const p of [hold,fade,end])assert(Math.abs(p.y-target)<.2);
  }
- await page.evaluate(()=>{GainLines.draw($('gainMe'),latest.gains[0],latest.gainEpoch);GainLines.draw($('gainFoe'),latest.gains[1],latest.gainEpoch)});
+ await page.evaluate(()=>{for(const [i,id] of ['gainMe','gainFoe'].entries())GainLines.draw($(id),latest.gains[i],latest.gainEpoch,latest.caption.gainPins?.[i])});
  await shot('layout-top');
  const screen=await box('screen');
  const unit=Math.floor(screen.height/3);
@@ -256,7 +271,7 @@ const root=path.resolve(process.argv[2]||'web');
  assert(join.blue&&join.flying&&join.preview&&Math.abs(join.expected-join.width)<1&&Math.abs(join.old-join.current)<1,JSON.stringify(join));
  await settle();assert.deepEqual(await filters(),['brightness(0.82)','none','none','none']);
  assert(await page.evaluate(()=>latest.gains[0].includes('体力差 −26')&&latest.gains[1].includes('体力差 ＋26')));
- assert.match(await page.locator('#leadPoints').textContent(),/^＋[\d.]+点$/);
+ assert.equal(await page.locator('#leadPoints').textContent(),'−'+Math.abs(await page.evaluate(()=>latest.value))+'点');
  assert(await spans()<.5);
  await page.evaluate(()=>{life=[78,78];seen=Date.now();render()});
  await settle();assert.deepEqual(await filters(),['none','none','none','none']);

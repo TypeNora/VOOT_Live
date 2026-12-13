@@ -76,7 +76,7 @@ function bounds(){
   for(const width of [1920,960]){
     await obs.setViewportSize({width,height:width*9/16})
     for(const [headline,analysis,detail=''] of inputs){
-      payload={on:true,headline,analysis,detail,gains:['開幕 ＋5','ダイヤ ＋5'],left:'バル',right:'テム',score:String(count)}
+      payload={on:true,headline,analysis,detail,gains:['開幕 ＋5','機体相性 ＋5'],left:'バル',right:'テム',score:String(count)}
       await obs.waitForFunction(s=>document.getElementById('score').textContent===s,payload.score)
       await verify(obs)
     }

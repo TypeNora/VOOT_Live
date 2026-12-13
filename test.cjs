@@ -17,9 +17,8 @@ console.log(await p.evaluate(()=>{
  const before=evaluate(null);autoTime.checked=false;
  Object.assign($('sec'),{value:3});$('mine').value=2;$('bullets').value='敵マイン';$('dist').value=50;$('motion').value='歩き';$('gauge').value='撃てる';
  const after=evaluate(10);reset();
- // Table A stays at -20. Life +10 and the scaled situational points +1
- // give -9 even though this side is ahead on life.
- if(before.score!==-24||after.match!==-20||after.score!==-9)throw Error(JSON.stringify({before,after}));
+ // Table A -20, life +10, manual and stage +1, other rules +1.
+ if(before.score!==-24||after.match!==-20||after.score!==-8)throw Error(JSON.stringify({before,after}));
  return [before,after,parseURL('https://youtube.com/live/I8DW4i2XQAw?si=foo')];
 }));
 await p.reload();

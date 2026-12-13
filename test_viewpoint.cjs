@@ -45,7 +45,8 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
   for(const p of [[96,100],[96,87],[76,87]]){
    life=p;seen=Date.now();barTime=t;render();scores.push($('score').textContent);
    // Table A gives Temjin 20 points even when Bal leads on life.
-   ok($('score').textContent==='テムジン ＋'+(20-p[0]+p[1])+'点','fixed matchup '+p+' '+$('score').textContent);
+   const points='−'+(20-p[0]+p[1])+'点';
+   ok($('score').textContent==='バルバドス '+points&&$('leadPoints').textContent===points,'fixed matchup '+p+' '+$('score').textContent);
   }
   const v=document.createElement('canvas');v.width=480;v.height=270;
   Object.defineProperties(v,{videoWidth:{value:480},videoHeight:{value:270}});

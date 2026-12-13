@@ -20,7 +20,7 @@ setInterval(async()=>{
    }
    for(const [i,id] of ['gainMe','gainFoe'].entries()){
      const value=o.on?o.gains?.[i]||'':''
-     GainLines.draw(el(id),value,o.gainEpoch)
+     GainLines.draw(el(id),value,o.gainEpoch,o.caption?.gainPins?.[i])
    }
    el('panel').classList.toggle('finished',!!o.final)
    layoutView.clearCaptions(o)

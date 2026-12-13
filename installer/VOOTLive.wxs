@@ -12,6 +12,21 @@
         <FileSearch Id="MoveCsv" Name="攻撃.csv"/>
       </DirectorySearch>
     </Property>
+    <Property Id="EXISTINGMATCHUPS" Secure="yes">
+      <DirectorySearch Id="MatchupFolder" Path="[LocalAppDataFolder]Programs\$(var.Brand)" Depth="0">
+        <FileSearch Id="MatchupCsv" Name="機体相性.csv"/>
+      </DirectorySearch>
+    </Property>
+    <Property Id="EXISTINGRANGES" Secure="yes">
+      <DirectorySearch Id="RangeFolder" Path="[LocalAppDataFolder]Programs\$(var.Brand)" Depth="0">
+        <FileSearch Id="RangeCsv" Name="機体評価.csv"/>
+      </DirectorySearch>
+    </Property>
+    <Property Id="EXISTINGSITUATIONS" Secure="yes">
+      <DirectorySearch Id="SituationFolder" Path="[LocalAppDataFolder]Programs\$(var.Brand)" Depth="0">
+        <FileSearch Id="SituationCsv" Name="状況評価.csv"/>
+      </DirectorySearch>
+    </Property>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsLocal" Name="Programs">
         <Directory Id="AppFolder" Name="$(var.Brand)">

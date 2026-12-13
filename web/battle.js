@@ -35,39 +35,89 @@ const Durability=(()=>{
 
 // Internal facts use the viewpoint of their owner. Unknown is distinct from false.
 // The unit is the default meter point (one percentage point of life). These are tuning defaults.
+// These CSVs form one revision. Validate all three before changing a live match.
+const ScoreData=(()=>{
+ const defaults={
+   '距離200以内でCWを温存':3,'背後を取った':3,
+   'ダッシュ攻撃を避けて相手を視認':3,'ダッシュ攻撃を避けて近接間合い':3,
+   '射程内の相手がしびれている':3,'無敵状態で接近':3,'デルタエンドで閉じ込めた':3,'ハイパー化中':3,
+   'デスモード（相手15％以下）':5,'デスモード（相手15％超〜20％）':3,'デスモード（相手20％超〜25％）':1,
+   '変形（通常）':3,'変形（対アファームドBT）':5
+ };
+ const longLead='30％以上リード時の遠距離';
+ let current=null;
+ const points=key=>(current?.situations??defaults)[key];
+ function install(tables){
+   const names=Opening.names;
+   function parse(file,keys,cols,kind){
+     const input=tables.find(t=>t.file===file);
+     function error(line,reason){throw Error(file+' '+line+'行目　'+reason)}
+     const headers=input?.header.map(s=>s.trim());
+     if(!headers||headers.length!==cols.length+1||headers[0]!== (kind==='situation'?'項目':'機体')||
+        !cols.every(k=>headers.includes(k)))error(1,'見出しの名前と列数を確認してください。');
+     const result=Object.create(null);
+     for(const {line,values} of input.rows){
+       const key=values[0]?.trim();
+       if(!keys.includes(key))error(line,'項目名または機体名を確認してください。');
+       if(Object.hasOwn(result,key))error(line,key+' が重複しています。');
+       if(values.length!==headers.length)error(line,'列数を確認してください。');
+       const scores=cols.map(col=>{
+         const raw=values[headers.indexOf(col)].trim();
+         if(kind==='diagram'){
+           if(key===col&&['','-','ー','—'].includes(raw))return 5;
+           if(!/^\d{1,2}(?:\.\d)?$/.test(raw)||Number(raw)>10||key===col&&Number(raw)!==5)
+             error(line,col+' 列は0〜10（小数第1位まで）、同機体は5か空欄です。');
+         }else if(!/^-?\d{1,3}(?:\.\d{1,2})?$/.test(raw)||kind==='situation'&&Number(raw)<0)
+           error(line,col+' 列の点数を確認してください。空欄は0を入力してください。');
+         return Number(raw);
+       });
+       result[key]=kind==='situation'?scores[0]:scores;
+     }
+     const missing=keys.find(k=>!Object.hasOwn(result,k));
+     if(missing)throw Error(file+' に「'+missing+'」の行がありません。');
+     return result;
+   }
+   const diagram=parse('機体相性.csv',names,names,'diagram');
+   const positions=parse('機体評価.csv',names,[...PositionPoints.labels,longLead],'position');
+   const situations=parse('状況評価.csv',Object.keys(defaults),['点数'],'situation');
+   current={diagram,positions,situations};
+ }
+ return {install,points,longLead,get current(){return current},get defaults(){return defaults}};
+})();
 const Battle=(()=>{
- const points=3,many=4,nearHalf=5,recentDodge=.8;
+ const many=4,nearHalf=5,recentDodge=.8;
  // The button colour, the reference table and the score use one list.
- const launchPoints={
+ const defaults={
    'ライデン':{ネット:1,バックスラグラボム:3,脱衣:10},
    'シュタインボック':{メロン:5,大メロン:5},
    'グリスボック':{ミニ核:1,S核:5},
-   'バルシリーズ':{マイン:1,ウニ:1,バルカン:1,'ハウス（攻撃）':1,'ハウス（防御）':1,セクシーマイン:3},
+   'バルシリーズ':{デルタエンド:5,ブラックホール:3,マイン:1,ウニ:1,バルカン:1,'ハウス（攻撃）':1,'ハウス（防御）':1,セクシーマイン:3},
    'エンジェラン':{ブレス竜:1,双竜:5,大氷柱:5,エクロージョンモード:5},
    'スペシネフ':{小玉:1,鬼火:5,大玉:5,デスモード:{
-     text:'相手の体力が15％以下で＋5点、15％超〜20％で＋3点、20％超〜25％で＋1点',
+     get text(){return '相手の体力が15％以下で＋'+ScoreData.points('デスモード（相手15％以下）')+'点、15％超〜20％で＋'+ScoreData.points('デスモード（相手15％超〜20％）')+'点、20％超〜25％で＋'+ScoreData.points('デスモード（相手20％超〜25％）')+'点'},
      score:(_,opponent)=>{
        const hp=opponent.hp;
-       return !Number.isFinite(hp)||hp<0||hp>25?0:hp<=15?5:hp<=20?3:1;
+       return !Number.isFinite(hp)||hp<0||hp>25?0:ScoreData.points(hp<=15?'デスモード（相手15％以下）':hp<=20?'デスモード（相手15％超〜20％）':'デスモード（相手20％超〜25％）');
      }
    }},
    'アファームドST':{置きグレ:1},
    'アファームドBT':{LT竜巻:1},
    'サイファー':{変形:{
-     text:'体力を50％以上リードし、残り30秒以内で＋3点。両方を満たし、相手がアファームドBTなら＋5点',
+     get text(){return '体力を50％以上リードし、残り30秒以内で＋'+ScoreData.points('変形（通常）')+'点。両方を満たし、相手がアファームドBTなら＋'+ScoreData.points('変形（対アファームドBT）')+'点'},
      score:(self,opponent,seconds)=>{
        if(!Number.isFinite(seconds)||seconds<0||seconds>30||!Number.isFinite(self.hp)||
           !Number.isFinite(opponent.hp)||self.hp-opponent.hp<50)return 0;
-       return opponent.name==='アファームドBT'?5:3;
+       return ScoreData.points(opponent.name==='アファームドBT'?'変形（対アファームドBT）':'変形（通常）');
      }
    }},
    'フェイイェンKn':{ハイパー化:3},
    'ドルドレイ':{ドリル:1,クロー:1,巨大化:10},
    'アジム':{ボム:1,バキュラ:1}
  };
+ let launchPoints=defaults;
  function launchRule(type,label){
    const row=launchPoints[bal(type)?'バルシリーズ':type];
-   if(type&&bal(type)&&label==='ハウス')label='ハウス（攻撃）';
+   if(type&&bal(type)&&label==='ハウス'&&!Object.hasOwn(row||{},label))label='ハウス（攻撃）';
    return row&&Object.hasOwn(row,label)?row[label]:0;
  }
  function launchValue(type,label,self={},opponent={},seconds=null){
@@ -140,7 +190,8 @@ const Battle=(()=>{
        const key=projectile(n,label);
        if(key)a[key]=key==='flames'?2:1;
      }
-     const emit=(label,weight=points,fixed=false)=>{
+     const emit=(label,weight=ScoreData.points(label),fixed=false)=>{
+       if(!weight)return;
        const item=[(i?'相手':'自機')+'・'+label,(i?-1:1)*weight];
        events.push(item);
        if(fixed)sustained.add(item);
@@ -169,9 +220,10 @@ const Battle=(()=>{
        deployed.delete('マイン');deployed.delete('ウニ');
        if(total>=many||active.includes('マイン')||active.includes('ウニ')){
          const field=a.mine&&a.urchin?'マインとウニ':a.urchin?'ウニ':a.mine?'マイン':'マイン・ウニ';
-         deployed.set(a.urchin?'ウニ':'マイン',field+'を多数展開');
+         const useUrchin=a.urchin&&(!a.mine||launchValue(n,'ウニ')>=launchValue(n,'マイン'));
+         deployed.set(useUrchin?'ウニ':'マイン',field+'を多数展開');
        }
-       if(n!=='バルバロス'&&s.deltaTrapped===true)emit('デルタエンドで閉じ込めた');
+       if(n!=='バルバロス'&&s.deltaTrapped===true&&!deployed.has('デルタエンド'))emit('デルタエンドで閉じ込めた');
      }
      if(n==='フェイイェンKn'&&s.hyper===true&&Number.isFinite(s.hp)&&Math.abs(s.hp-50)<=nearHalf)
        deployed.set('ハイパー化','ハイパー化中');
@@ -189,7 +241,7 @@ const Battle=(()=>{
      }
      if(s.inRange===true&&opponent.stunned===true)emit('射程内の相手がしびれている');
      if(s.invincible===true&&s.near===true)emit('無敵状態で接近');
-     if(/^アファームド(ST|BT|C)$/.test(n)&&(s.hyper===true||active.includes('ハイパー化')))emit('ハイパー化中');
+     if(/^アファームド(ST|BT|C)$/.test(n)&&!deployed.has('ハイパー化')&&(s.hyper===true||active.includes('ハイパー化')))emit('ハイパー化中');
    });
    return {sides,factors:events,sustained,attacks:sides.map(attacks)};
  }
@@ -233,7 +285,10 @@ const Battle=(()=>{
    }
    return [...choices.values()];
  }
- return {measure:state=>read(state).factors,read,weapon,launchPoints,launchRule,launchValue};
+ return {measure:state=>read(state).factors,read,weapon,launchRule,launchValue,
+   get launchPoints(){return launchPoints},
+   setLaunchPoints(rules){launchPoints=rules??defaults},
+   preset(type,label){return defaults[type]?.[label]}};
 })();
 
 const seriesName=n=>['バルバロス','バルバドス'].includes(n)?'バルシリーズ':n;
@@ -259,15 +314,16 @@ const PositionPoints=(()=>{
  const labels=['開幕','近接間合い','近距離','中距離','遠距離'];
  const band=d=>!Number.isFinite(d)||d<0?null:d<=100?1:d<=150?2:d<300?3:4;
  function difference(a,b,index,diff){
-   const me=rows[seriesName(a)],foe=rows[seriesName(b)];
+   const source=ScoreData.current?.positions??rows;
+   const me=source[seriesName(a)],foe=source[seriesName(b)];
    if(!me||!foe||!labels[index])return 0;
    if(index===0)return me[0]-foe[0];
    if(!Number.isFinite(diff)||diff===0)return 0;
-   const value=(row,lead)=>index===4&&lead>=30?10:row[index];
+   const value=(row,lead)=>index===4&&lead>=30?(row[5]??10):row[index];
    return value(me,diff)-value(foe,-diff);
  }
- const prefersFar=name=>rows[seriesName(name)]?.[4]>0;
- return {band,labels,difference,prefersFar};
+ const prefersFar=name=>(ScoreData.current?.positions??rows)[seriesName(name)]?.[4]>0;
+ return {band,labels,difference,prefersFar,get rows(){return ScoreData.current?.positions??rows}};
 })();
 
 // Matchup scores use the two opposing cells of Table A for every stage.
@@ -296,13 +352,15 @@ const Opening=(()=>{
  function forMatch(a,b,stage,rows={}){
    const i=names.indexOf(seriesName(a)),j=names.indexOf(seriesName(b));
    const known=i>=0&&j>=0;
-   const left=known?table[i][j]??5:null,right=known?table[j][i]??5:null;
+   const source=ScoreData.current?.diagram;
+   const value=(r,c)=>source?.[names[r]][c]??table[r][c]??5;
+   const left=known?value(i,j):null,right=known?value(j,i):null;
    const match=known?round((left-right)*10):0;
    const row=rows[stage];
    const map=a&&b&&row?round((row[a]??0)-(row[b]??0)):0;
    return {match,left,right,map,known,start:PositionPoints.difference(a,b,0)};
  }
- return {forMatch,round};
+ return {forMatch,round,names:Object.freeze(names)};
 })();
 
 // The paths below come from the player's list. The coefficients describe
@@ -510,14 +568,25 @@ const gainVanish=gainTiming.rise+gainTiming.hold+gainTiming.fade;
 // Both the preview and the OBS browser source receive the same ordered feed.
 // Keep existing rows alive between updates, including changes to their points.
 const GainLines=(()=>{
+ const limit=5;
  const pending=new WeakMap();
  function rise(holder,items){
    const old=new Map([...holder.children].map(node=>[node.dataset.key,node]));
    for(const [key,node] of old)if(!items.some(item=>item.key===key))node.remove();
+   // Keep current modifiers below the take-off line, out of the flight path.
+   const fixed=items.filter(item=>item.pinned);
+   holder.classList.toggle('fullPins',fixed.length===limit);
+   for(const [i,{line,key}] of fixed.entries()){
+     const node=old.get(key)||document.createElement('div');
+     node.className='pinned';node.dataset.key=key;
+     if(node.textContent!==line)node.textContent=line;
+     if(holder.children[i]!==node)holder.insertBefore(node,holder.children[i]||null);
+   }
    const rail=document.getElementById('bar').parentElement.getBoundingClientRect();
-   const {hold,fade,stagger}=gainTiming;
+   const {hold,fade}=gainTiming;
    const clock=holder.arrival;
-   const fresh=items.filter(({line,key})=>old.get(key)?.textContent!==line);
+   const fresh=items.filter(({line,key,pinned})=>!pinned&&old.get(key)?.textContent!==line);
+   const stagger=Math.min(gainTiming.stagger,(gainTiming.rise-420)/Math.max(1,fresh.length-1));
    // Stagger only new labels. Each leaves the same point and stops on the
    // same upper edge, with the last fade ending on the shared clock.
    const rise=gainTiming.rise-(fresh.length-1)*stagger;
@@ -538,23 +607,23 @@ const GainLines=(()=>{
      if(clock?.currentTime>0)a.currentTime=clock.currentTime;
    }
  }
- function draw(holder,text,epoch){
+ function draw(holder,text,epoch,pins=0){
    if(holder.classList.contains('dragging'))return;
    const prev=pending.get(holder);
    const rising=!!holder.closest('.topView:not(.placing)')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
    const same=prev?.epoch===epoch&&prev?.rising===rising;
-   if(same&&prev.text===text)return;
+   if(same&&prev.text===text&&prev.pins===pins)return;
    if(!same)holder.replaceChildren();
-   const state={text,epoch,rising,next:same?prev.next:0};
+   const state={text,epoch,rising,pins,next:same?prev.next:0};
    pending.set(holder,state);
-   const lines=text?text.split('\n').slice(-3):[];
-   const items=lines.map(line=>({line,key:line.replace(/ [＋−][\d.]+$/,'')}));
+   const lines=text?text.split('\n').slice(-limit):[];
+   const items=lines.map((line,i)=>({line,pinned:i<pins,key:(i<pins?'p:':'')+line.replace(/ [＋−][\d.]+$/,'')}));
    if(rising){rise(holder,items);return}
 
    const children=[...holder.children];
    const old=new Map(children.map(node=>[node.dataset.key,node]));
    const leaving=children.filter(node=>!items.some(row=>row.key===node.dataset.key));
-   // On overflow let the oldest line fade before the fourth takes its place.
+   // On overflow let the oldest line fade before the next takes its place.
    // Use an animation per line, so a new score never restarts other fades.
    for(const node of children){
      if(leaving.includes(node)){
@@ -603,8 +672,12 @@ const GainLines=(()=>{
    if(leaving.length)Promise.allSettled(leaving.map(node=>node.fade.finished)).then(sync);
    else sync();
  }
- return {draw};
+ return {draw,limit};
 })();
+
+function signedPoints(value){
+ return value===0?'互角':(value>0?'＋':'−')+Math.abs(value)+'点';
+}
 
 // Coordinates describe the free space after subtracting the item's size.
 // All placements use the full picture on the app and the OBS browser source.
@@ -748,7 +821,7 @@ function pictureLayout(surface){
      if(flight||newLabel||Math.abs(share-from)>=.25)merge(from,share);else stopFlight();
    }
    previous={share,stable,id,left:out.left,right:out.right,score,gains:out.gains,description:out.score||'互角',
-     label:out.final&&score?out.score:!score?'互角':'＋'+Math.abs(score)+'点'};
+     label:out.final&&score?out.score:signedPoints(score)};
    track.style.setProperty('--red-share',share+'%');
    piece.hidden=!flight||out.caption?.layout?.merge!==true;
    if(!flight||flight.contact.playState==='finished')showValue(previous);
@@ -780,7 +853,7 @@ function pictureLayout(surface){
      node.style.opacity=opacity;
      const n=i?-score:score,level=i?100-share:share;
      const label=(i?out.right:out.left)||(i?'2P':'1P');
-     const status=!n?'互角':out.final?(n>0?'勝利':'敗北'):(n>0?'＋':'−')+Math.abs(n)+'点';
+     const status=out.final&&n?(n>0?'勝利':'敗北'):signedPoints(n);
      if(!vertical)continue;
      position(node,points[node.id]||defaults[node.id]);
      update(name,label);update(value,status);

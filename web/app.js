@@ -58,6 +58,64 @@ async function refreshMatrix(){
  }finally{matrixBusy=false}
 }
 $('openMatrix').onclick=()=>bridge?.postMessage({openStageTable:true});
+// This viewer uses the live scoring function but never writes to the match controls.
+const diagramDialog=$('diagramDialog');
+for(const id of ['diagramMe','diagramFoe'])options($(id),Opening.names);
+function selectDiagram(me,foe,scroll=true){
+ $('diagramMe').value=me;$('diagramFoe').value=foe;
+ const {left,right,match}=Opening.forMatch(me,foe,'');
+ const score=$('diagramScore');
+ score.className=match>0?'plus':match<0?'minus':'even';
+ score.textContent=left+' 対 '+right+'　'+(match?'自機 '+signedPoints(match):'互角（0点）');
+ const table=$('diagramTable'),r=Opening.names.indexOf(me)+1,c=Opening.names.indexOf(foe)+1;
+ for(const n of table.querySelectorAll('.selected'))n.classList.remove('selected');
+ const cell=table.rows[r].cells[c].firstElementChild;
+ for(const n of [table.rows[r].cells[0],table.rows[0].cells[c],cell])n.classList.add('selected');
+ if(scroll)cell.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function drawDiagram(){
+ const table=$('diagramTable'),names=Opening.names;
+ const short={'ライデン':'ライ','サイファー':'サイ','アファームドBT':'BT','アファームドC':'C','アファームドST':'ST','エンジェラン':'エン','10／80SP':'108'};
+ table.replaceChildren();
+ const head=table.createTHead().insertRow(),body=table.createTBody();
+ function header(row,name,col){
+   const th=document.createElement('th');
+   th.scope=col?'col':'row';th.title=name;
+   th.textContent=col&&short[name]||abbreviated(name);
+   row.append(th);
+ }
+ header(head,'自機 ＼ 相手',true);
+ for(const name of names)header(head,name,true);
+ for(const a of names){
+   const row=body.insertRow();header(row,a,false);
+   for(const b of names){
+     const {left,right,match}=Opening.forMatch(a,b,'');
+     const btn=document.createElement('button');
+     btn.type='button';btn.className=match>0?'plus':match<0?'minus':'even';
+     btn.textContent=a===b?'—':String(left);
+     btn.title=abbreviated(a)+' '+left+' 対 '+right+' '+abbreviated(b)+'　'+signedPoints(match);
+     btn.setAttribute('aria-label',btn.title);
+     btn.onclick=()=>selectDiagram(a,b,false);
+     row.insertCell().append(btn);
+   }
+ }
+ text('diagramSource',ScoreData.current?'機体相性.csv':'標準設定');
+ selectDiagram(val('diagramMe'),val('diagramFoe'));
+}
+function openDiagram(){
+ const known=val('me')&&val('foe');
+ $('currentPair').disabled=!known;
+ const useLive=this===$('viewDiagram')&&known;
+ $('diagramMe').value=useLive?val('me'):'バルシリーズ';
+ $('diagramFoe').value=useLive?val('foe'):'アファームドC';
+ diagramDialog.showModal();
+ drawDiagram();
+}
+$('openDiagram').onclick=$('viewDiagram').onclick=openDiagram;
+$('closeDiagram').onclick=()=>diagramDialog.close();
+$('diagramMe').onchange=$('diagramFoe').onchange=()=>selectDiagram(val('diagramMe'),val('diagramFoe'));
+$('diagramSwap').onclick=()=>selectDiagram(val('diagramFoe'),val('diagramMe'));
+$('currentPair').onclick=()=>{if(val('me')&&val('foe'))selectDiagram(val('me'),val('foe'))};
 let visionFlipped=false;
 const tracker=new Floor.Tracker(),vision=new Vision.Reader(),perimeter=new Vision.Perimeter();
 function machine(id){
@@ -647,7 +705,24 @@ function trackDistance(data){
 function readDecision(data,pair,num,view){
  const r=roundInfo;
  if(!playing||!vid||r.done)return false;
- const word=view?view.word:Vision.resultText(data),lights=view?view.lights:Vision.lights(data);
+ let word=view?view.word:Vision.resultText(data);
+ const lights=view?view.lights:Vision.lights(data);
+ // A flash can hide a bar and the clock together. Even in death match
+ // or with an unreadable timer, two surviving bars rule out a pending KO.
+ const running=num>0||deathMatch();
+ const ticking=num>0&&autoSec>num&&autoSec-num<=1+Math.ceil(Math.max(0,t-clockTime)*1.5);
+ const survived=pair||rawBars.every(n=>n>0);
+ if(!r.replay&&(ticking||pair&&running))word=null;
+ if(!r.replay&&r.pendingEnd&&(
+     r.pendingEnd.reason==='ko'&&(ticking||survived&&!word)||
+     r.pendingEnd.reason==='time'&&running)){
+   r.pendingEnd=null;r.litWinner=null;r.validEnd=0;r.lampRead=null;
+ }
+ if(running&&autoSec===0&&!r.replay)clearTime();
+ // A single frame (or a second render of that frame) is not a result.
+ const lastWord=r.resultRead;
+ r.resultRead=word?{word,at:t}:null;
+ if(word&&(lastWord?.word!==word||t<=lastWord.at||t-lastWord.at>1.25))word=null;
  // The next HUD can overlap the previous result even when no briefing
  // is shown. Let the clock and gauges settle before accepting another win.
  if(r.openingGuard){
@@ -690,14 +765,17 @@ function readDecision(data,pair,num,view){
    const observed=1+r.tally[0]+r.tally[1];
    if(!r.manualNumber&&observed<=roundLimit()&&(!r.started||!r.active))
      r.number=Math.max(r.number,observed);
-   if(r.pendingEnd&&num!=null&&num<75){r.pendingEnd=null;r.litWinner=null;r.validEnd=0}
+   r.lampRead=null;
  }else if(r.active||r.started){
    const gained=r.tally?lights.map((v,i)=>v>r.tally[i]):[false,false];
    const zero=rawBars.indexOf(0);
    const single=zero>=0&&rawBars[1-zero]>=4;
-   if(gained[0]!==gained[1]&&(single||r.pendingEnd||num===0||remaining()===0)){
-     const i=Number(gained[1]);
-     if(!single||i!==zero){
+   const i=Number(gained[1]);
+   const lastLamp=r.lampRead;
+   r.lampRead=null;
+   if(gained[0]!==gained[1]&&(!single||i!==zero)&&(single||r.pendingEnd||num===0||remaining()===0)){
+     r.lampRead={i,at:t};
+     if(lastLamp?.i===i&&t>lastLamp.at&&t-lastLamp.at<=1.25){
        r.litWinner=i?'foe':'me';
        r.pendingEnd??={at:t,reason:single?'ko':!deathMatch()&&(num===0||remaining()===0)?'time':'recorded'};
        if(single)rememberFinalHit(zero);
@@ -710,7 +788,7 @@ function resolveDecision(){
  const r=roundInfo;
  if(r.done||r.replay&&t-r.replay.t<1.35)return;
  const pending=r.pendingEnd;
- const winner=r.confirmed||r.litWinner||pending?.winner;
+ const winner=r.confirmed||(pending&&(r.litWinner||pending.winner));
  if(!winner)return;
  if(!r.replay&&!r.confirmed&&pending&&t-pending.at<(pending.reason==='time'?1.55:2.8))return;
  finishRound(winner,pending?.reason||(remaining()===0?'time':r.replay?'ko':'recorded'));
@@ -727,7 +805,10 @@ function detect(data,hud,card=Briefing.read(data),visibleReady,view){
    }
  }
  if(card!==null){vision.clear();clearEdge();stable=0;return card}
- const num=battleTime(data,pair,view?.seconds);
+ let num=battleTime(data,pair,view?.seconds);
+ // Don't jump from a running clock straight to 00 because of a bad read.
+ // We can still use confirmed result lettering when joining at time up.
+ if(num===0&&autoSec>0&&autoSec>1+Math.ceil(Math.max(0,t-clockTime)*1.5))num=null;
  if(playing&&vid&&readRoundReady(visibleReady??Vision.roundReady(data),pair,num))return;
  const resuming=!!cardReset?.waiting;
  if(resuming){
@@ -762,14 +843,15 @@ function detect(data,hud,card=Briefing.read(data),visibleReady,view){
  if(pair)vision.read(data,flip?[machine('foe'),machine('me')]:[machine('me'),machine('foe')],t);
  else vision.clear();
  // The first decrement is still visible when a flash hides a life bar.
- if(num!=null&&prior!=null&&prior>=num&&prior-num<=1&&(autoSec==null||num<=autoSec&&autoSec-num<=Math.ceil((Date.now()-autoAt)/600)+1||Date.now()-autoAt>2000||num===80)){
+ if(num!=null&&num>0&&prior!=null&&prior>=num&&prior-num<=1&&(autoSec==null||num<=autoSec&&autoSec-num<=Math.ceil((Date.now()-autoAt)/600)+1||Date.now()-autoAt>2000||num===80)){
  autoSec=num;autoAt=Date.now();clockTime=t;
  }
  // The clock reader reports whole seconds. Even if one bar blinks
  // out on the first 00.xx frame, keep the final fraction playable.
- if(num===0&&autoSec===0&&$('autoTime').checked&&!roundInfo.done){
+ if(num===0&&$('autoTime').checked&&!roundInfo.done&&autoSec!=null&&autoSec<=3&&t>=clockTime&&t-clockTime<=4){
+   autoSec=0;autoAt=Date.now();clockTime=t;
    const end=roundInfo.pendingEnd??={at:t,reason:'time'};
-   if(end.reason==='time'&&haveBars()&&Math.abs(life[0]-life[1])>=2)
+   if(end.reason==='time'&&t>end.at&&haveBars()&&Math.abs(life[0]-life[1])>=2)
      end.winner=life[0]>life[1]?'me':'foe';
  }
  followRounds(pair,num);
@@ -801,11 +883,11 @@ function evaluate(diff,seconds=null){
  if(custom!==null)opening.map=Opening.round(custom);
  const match=opening.match,map=override('map')??opening.map;
  const manualMatch=override('match')??0,weapon=syncWeapon();
- const matchLabel='ダイヤ',stageLabel='ステージ';
+ const matchLabel='機体相性',stageLabel='ステージ';
  $('map').placeholder='自動 '+(opening.map>0?'+':'')+opening.map;
  const diagram=opening.known?
-   '表A　'+sideName(0)+' '+opening.left.toFixed(1)+' 対 '+sideName(1)+' '+opening.right.toFixed(1)+'　'+(match>0?'＋':'')+match+'点':
-   '表A　両機を選択すると相性を表示します。';
+   '機体相性　'+sideName(0)+' '+opening.left.toFixed(1)+' 対 '+sideName(1)+' '+opening.right.toFixed(1)+'　'+(match>0?'＋':'')+match+'点':
+   '両機を選択すると機体相性を表示します。';
  if($('diagram').textContent!==diagram)text('diagram',diagram);
  put(matchLabel,match);put('機体補正',manualMatch);put('武装補正',weapon);put(stageLabel,map);
  const state=conditions();
@@ -839,15 +921,14 @@ function evaluate(diff,seconds=null){
  if((a||b)&&(!a||+v>=+a)&&(!b||+v<=+b))put(fields[k],p);
  }else if(v===a)put(a,p);
  }
- // Only situational points are scaled. Table A stays at face value
- // throughout play, even when the life lead points the other way.
+ // Only at the opening or with no life lead, keep Table A's favourite
+ // ahead by at least one point. In play with a gap, use every point.
  const openingFrame=!running&&(seconds===80||roundInfo.started&&!roundInfo.active&&roundInfo.full);
  const lead=openingFrame?0:diff;
  const live=lead==null?0:lead*Math.max(0,override('hp')??1);
  const extra=items.reduce((n,x)=>n+x[1],0)-match;
  function weight(n){
-   if(lead)return n===0 ? .5:Math.min(.5,Math.abs(live/n)*.5);
-   if(match&&Math.sign(match)*n<1-Math.abs(match))return (Math.abs(match)-1)/Math.abs(n);
+   if(!lead&&match&&Math.sign(match)*n<1-Math.abs(match))return (Math.abs(match)-1)/Math.abs(n);
    return 1;
  }
  const scale=weight(extra);
@@ -859,7 +940,8 @@ function evaluate(diff,seconds=null){
  // result (including a draw) still owns the gauge.
  if(!end.final&&seconds!==0){
    end.score+=match;
-   for(const [label,p] of sustained){put(label,p);end.score+=p}
+   // Keep the same entries so the display can recognise temporary moves.
+   for(const item of sustained){items.push(item);end.score+=item[1]}
  }
  const score=Opening.round(end.score);
  const active=items.filter(([label])=>![matchLabel,'機体補正','武装補正',stageLabel].includes(label));
@@ -1088,41 +1170,35 @@ function afterExchange(rx){
    closing()?subjectOf(behind)+'時間内に追いつけるか。':subjectOf(behind,'は')+'ここからどう取り返すか。';
  return makeCall(t,headline,rx.feature?rx.feature.msg[0]+'　'+note:note,'recap');
 }
-function exchangeLine(i,at,previous,loss,weapon,pair){
- const who=sideName(i),other=sideName(1-i);
- const gap=previous[i]-previous[1-i],big=loss>=largeDrop;
+function exchangeLine(i,at,previous,loss,weapon,pair,singleDrop=loss){
+ const who=sideName(i),other=sideName(1-i),self=i===1&&camera.told;
+ // Tiny drops can accumulate to the noise floor. Use their net total for the
+ // lead change, but never describe a series of small hits as one big hit.
+ const gap=previous[i]-previous[1-i],damage=Math.min(singleDrop,loss),big=damage>=largeDrop;
  const first=roundInfo.full&&previous.every(n=>n===100);
  const type=first?(big?'firstBig':'firstSmall'):big?(gap>0?'recover':gap===0?'lead':'extend'):
    gap>0?(loss>gap?'pass':loss===gap?'level':'catch'):'chip';
- // 2024 finals 4:53:14 / 5:19:51. Name a change of leader only
- // after the measured gain has actually overtaken the deficit.
- const lines={
-   firstBig:[other+'が先手！　大きく取った！','最初に大きく取ったのは'+other+'！',other+'が開幕から大きくリード。'],
-   firstSmall:[other+'が先手、じわじわ削ります',other+'、まずは少し削りました',other+'が先に当てて、わずかにリード。'],
-   recover:loss>gap?[other+'、一気に取り返した！　ここで逆転！',other+'が取り返した！　リードは'+other+'！',other+'、一気に取り返して逆転です。']:
-     [other+'、大きく取り返した！',other+'がここで一気に取り返した！',other+'、今のは大きい！　一気に取り返しました'],
-   lead:[other+'、大きく取った！',other+'が一気にリード！',other+'、ここで大きく前に出ました。'],
-   extend:[other+'、リードを大きく広げた！',other+'がここで大きく取った！',other+'、今の一撃でさらに差を広げました。'],
-   catch:[other+'、じわじわ差を詰めます',other+'がゆっくり追い上げます。',other+'、少しずつ差を縮めています。',other+'が着実に差を詰めてきました。',other+'、一発ずつ差を縮めます。'],
-   pass:[other+'、じわじわ詰めて逆転！',other+'がゆっくり追いつき、ここで逆転。',other+'、こつこつ取って逆転です。',other+'、少しずつ詰めてついに逆転です。'],
-   level:[other+'、じわじわ詰めて並んだ！',other+'がゆっくり差を詰めて追いつきました。',other+'が着実に取って、ここで並びました。',other+'、少しずつ差を詰めて横並びです。'],
-   chip:[other+'、じわじわ削ります',other+'がゆっくりリードを広げます。',other+'、少しずつ削っていきます。',other+'、着実に削っています。',other+'がこつこつとダメージを取ります。']
- };
- let headline=!big&&closing()?lateCall(type,other,at):scriptLines.pick('damage/'+type,at,lines[type]);
- if(i===1&&camera.told){
-   const own={
+ const prefix=self?'':other+'、';
+ let headline;
+ if(!big&&closing())headline=lateCall(type,self?'':other,at).replace(/^[、が]/,'');
+ else{
+   const lines={
+     firstSmall:['先にダメージを取りました。','まずは少し削りました。','先に当てて、わずかにリードです。'],
+     chip:['ダメージを取りました。','じわじわ削ります。','ゆっくり差を広げています。','少しずつ削っていきます。','着実にダメージを取っています。'],
+     catch:['ダメージを取りました。差が縮まります。','少し削りました。','じわじわ差を詰めます。','少しずつ差を縮めています。','一発ずつ差を詰めます。'],
+     pass:['ダメージを取りました。ここで逆転です。','わずかにリードを奪いました。','少し削って、ここで逆転です。'],
+     level:['ダメージを取りました。これで並びました。','少し削って、体力は互角です。','ここで当てて、追いつきました。'],
      firstBig:['先手を取りました！','開幕、いい一撃です！','先に大きく取りました！'],
-     firstSmall:['まずは少し取りました！','ここで先手です！','先に当てました！'],
-     recover:loss>gap?['取り返した！　ここで逆転！','一気に取り返して逆転です！','取り返した！　リードを奪いました！']:
-       ['取り返した！','ここで一気に取り返しました！','今のは大きい、取り返した！','大きく取り返しました！'],
-     lead:['大きく取った！','ここでリードを奪いました！','先に出ました！'],
-     extend:['リードを広げた！','ここで大きく取りました！','さらに差を広げました！'],
-     catch:['じわじわ差を詰めます','ゆっくり差を詰めます。','少しずつ差を縮めています。','着実に追い上げています。','一発ずつ差を詰めてきました。'],
-     pass:['じわじわ詰めて逆転！','ゆっくり追いついて、ここで逆転。','少しずつ取り返して逆転です。','こつこつ削って、ついに逆転。'],
-     level:['じわじわ詰めて並んだ！','少しずつ詰めて、ここで追いつきました。','ゆっくり差を縮めて、ついに並びました。','着実に削って、これで互角です。'],
-     chip:['じわじわ削ります','少しずつリードを広げます。','ゆっくり差を広げています。','着実に削っています。','こつこつダメージを取っています。']
+     lead:['リードを奪いました！','ここでリードです！','先に出ました！'],
+     extend:['リードを広げた！','ここでもう一発、当てました。','さらに差を広げました！'],
+     recover:loss>gap?['取り返した！　ここで逆転！','ここで逆転です！','取り返した！　リードを奪いました！']:
+       ['取り返した！','ここでダメージを取りました。','差を縮めました。']
    };
-   headline=!big&&closing()?lateCall(type,'',at).replace(/^[、が]/,''):scriptLines.pick('self/'+type,at,own[type]);
+   if(type==='recover'&&damage>=20){
+     lines.recover=loss>gap?['一気に取り返した！　ここで逆転！','大きな一撃で逆転です！','一気に取り返して逆転です！']:
+       ['大きく取り返した！','今のは大きい、取り返した！','ここで大きく取り返しました！'];
+   }
+   headline=prefix+scriptLines.pick((self?'self/':'damage/')+type,at,lines[type]);
  }
  let notes;
  if(gap>0&&loss===gap)notes=['これで両者、横並びです。次に取るのはどちらでしょうか。','差がなくなりました。次の一手に注目です。','これで互角。次の一撃でリードが動きます。'];
@@ -1136,7 +1212,7 @@ function exchangeLine(i,at,previous,loss,weapon,pair){
  const remote=farLeader(pair);
  if(remote!=null)notes=[distanceNote(remote,at)];
  const scene=makeCall(at,headline,scriptLines.pick('outlook/'+type+'/'+Math.sign(gap-loss),at,notes),'impact');
- scene.impact={i,type,loss,gap};
+ scene.impact={i,type,loss,gap,damage};
  if(weapon){
    scene.msg[0]=headline+'　'+(i&&camera.told?'':other+'の')+weapon.label;
    scene.msg[1]=weapon.note||scene.msg[1];
@@ -1276,7 +1352,7 @@ function registerImpact(pair,prev){
  // Only a single plausible *opposing* projectile from before the drop can be a candidate.
  const choices=[...recentShots[1-i].values()].filter(w=>w.first<=changeStarted&&w.last>=changeStarted-1.15);
  const one=singleDrop>=3&&choices.length===1&&announceMove(choices[0])&&!choices[0].consumed&&!['field','delta','ビット','両腕ビット'].includes(choices[0].key)&&!choices[0].melee;
- event=exchangeLine(i,t,base,loss[i]-loss[1-i],one?choices[0]:null,pair);
+ event=exchangeLine(i,t,base,loss[i]-loss[1-i],one?choices[0]:null,pair,singleDrop);
  if(base[i]>base[1-i]&&pair[i]<pair[1-i])event.emotion='reverse';
  else if(pair[i]===pair[1-i])event.emotion='equal';
  else if(singleDrop>=largeDrop)event.emotion=i?'big':'received';
@@ -1487,7 +1563,7 @@ function beginRound(number,winner,at=t,pair=null,num=null,fromReady=false){
 // An operator can confirm a visible last miss when the camera obscures
 // the end of a move. The correction only affects the current round.
 window.addEventListener('keydown',e=>{
- if(!e.altKey||e.ctrlKey||e.metaKey||e.code!=='KeyM'||e.repeat||!vid||$('library').open||$('mapDialog').open)return;
+ if(!e.altKey||e.ctrlKey||e.metaKey||e.code!=='KeyM'||e.repeat||!vid||$('library').open||$('mapDialog').open||diagramDialog.open)return;
  const r=roundInfo;
  if(r.manualMiss!=null){
    r.manualMiss=null;r.finish=null;r.missAnnounced=false;lastCall=null;SpeechOutput.stop();
@@ -1607,7 +1683,7 @@ function followRounds(pair,num){
    const low=rawBars.indexOf(0);
    // A tiny surviving bar is different from a completely empty one.
    if(low!==-1&&rawBars[1-low]>=4&&Math.abs(life[1-low]-rawBars[1-low])<=3){
-     if(r.emptySide!==low){r.validEnd=0;r.emptySide=low}
+     if(r.emptySide!==low||t<r.emptyAt||t-r.emptyAt>1.25){r.validEnd=0;r.emptySide=low}
      if(r.emptyAt!==t){r.validEnd++;r.emptyAt=t}
      if(r.validEnd>=2){
        r.pendingEnd??={at:t,reason:'ko'};
@@ -1635,7 +1711,7 @@ function followRounds(pair,num){
  }
  if(!full)r.wasDamaged=true;
  if(!untimed&&num<=72||pair.some(n=>n<90))r.active=true;
- if(r.pendingEnd?.reason==='time'&&num===0&&prior===0)
+ if(r.pendingEnd?.reason==='time'&&num===0&&prior===0&&t>r.pendingEnd.at)
    r.pendingEnd.winner=Math.abs(pair[0]-pair[1])<2?null:pair[0]>pair[1]?'me':'foe';
 }
 function finishByTime(pair){
@@ -1792,6 +1868,8 @@ const quickMoves={
 // Deployment is observable before the result. Keep the move's normal
 // attack / defence / barrage type for an optional later outcome.
 const isLaunchMove=(type,label)=>!!Battle.launchRule(type,label);
+function drawLaunchScores(){
+$('launchScores').querySelector('tbody').replaceChildren();
 for(const [type,points] of Object.entries(Battle.launchPoints)){
  const row=$('launchScores').querySelector('tbody').insertRow();
  row.insertCell().textContent=abbreviated(type);
@@ -1810,6 +1888,8 @@ for(const [type,points] of Object.entries(Battle.launchPoints)){
    const label=document.createElement('span');label.textContent=name;groups.get(rule).append(label);
  }
 }
+}
+drawLaunchScores();
 $('showLaunchPoints').onclick=()=>{
  $('launchScores').hidden=!$('launchScores').hidden;
  $('showLaunchPoints').setAttribute('aria-expanded',String(!$('launchScores').hidden));
@@ -1827,11 +1907,12 @@ const moveStatus=(msg,ok=false)=>{
  box.textContent=msg+(ok?'':moveTable?'　前の内容を使います。':'　標準の内容を使います。');
  box.dataset.error=String(!ok);
 };
-function useMoveRows(rows){
+function useMoveRows(rows,sustainColumn=rows?.some(r=>r.values.length===9)){
  const table=new Map(['共通',...machines].map(m=>[m,new Map()]));
+ const launch=Object.create(null);
  if(!rows?.length)return moveStatus('攻撃.csv が空です。');
  for(const {line,values} of rows){
-   const [machine,label,reading='',type='',en='',hit='',miss='',ready='']=values.map(s=>s.trim());
+   const [machine,label,reading='',type='',en='',hit='',miss='',ready='',sustain='']=values.map(s=>s.trim());
    const group=table.get(machine);
    const bad=reason=>moveStatus('攻撃.csv '+line+'行目　'+reason);
    if(!group)return bad('機体名を確認してください。');
@@ -1842,14 +1923,34 @@ function useMoveRows(rows){
      if(text.length>512||text.split('｜').some(s=>s.length>90))return bad('各セリフは90文字までです。');
    }
    if(group.has(label)||table.get('共通').has(label)||machine==='共通'&&[...table.values()].some(g=>g.has(label)))return bad(label+' が重複しています。');
+   if(sustainColumn&&sustain){
+     const preset=Battle.preset(machine,sustain);
+     const rule=/^\d{1,3}(?:\.\d{1,2})?$/.test(sustain)?Number(sustain):
+       ['デスモード','変形'].includes(sustain)&&typeof preset?.score==='function'?preset:null;
+     if(rule===null)return bad('持続点は0以上の数値、対応する条件名、または空欄にしてください。');
+     if(rule)for(const target of machine==='共通'?machines:[machine]){
+       (launch[target]??=Object.create(null))[label]=rule;
+     }
+   }
    group.set(label,{label,reading,type:type||'攻撃',en,hit,miss,ready});
  }
  moveTable=table;
+ Battle.setLaunchPoints(sustainColumn?launch:null);
+ drawLaunchScores();
  namedMoves=[...new Set([...defaultMoveNames,...rows.map(r=>r.values[1].trim())])];
  for(const id of ['techMe','techFoe'])delete $(id).dataset.machine;
  delete roundInfo.selectedMove;
+ for(const [i,actions] of (roundInfo.quickActions??[]).entries()){
+   if(!actions)continue;
+   const type=seriesName(machine(i?'foe':'me'));
+   for(const [label,action] of actions){
+     if(!moveDef(i,label)||action.deployed!==isLaunchMove(type,label))actions.delete(label);
+   }
+ }
+ roundInfo.deploymentChanged=true;
  updateMoves();
- moveStatus('攻撃.csv から'+rows.length+'件を読み込みました。',true);
+ moveStatus('攻撃.csv から'+rows.length+'件を読み込みました。'+(sustainColumn?'':'持続点は標準設定です。'),true);
+ render();
 }
 function moveDef(i,label){
  const type=seriesName(machine(i?'foe':'me'));
@@ -1868,6 +1969,26 @@ function reloadMoves(){
  else moveStatus('VootLive.exe から開くと、攻撃.csv を読み込めます。');
 }
 $('refreshMoves').onclick=reloadMoves;
+function reloadScores(){
+ if(bridge)bridge.postMessage({readScores:true});
+ else text('scoreStatus','VootLive.exe から開くと評価基準を読み込めます。');
+}
+$('refreshScores').onclick=reloadScores;
+function reportScoreError(message){
+ $('scoreStatus').dataset.error='true';
+ text('scoreStatus',message+(ScoreData.current?' 前の評価基準を使います。':' 標準の評価基準を使います。'));
+}
+function useScoreTables(tables){
+ try{ScoreData.install(tables)}
+ catch(e){reportScoreError(e.message);return}
+ $('scoreStatus').dataset.error='false';
+ text('scoreStatus','機体相性・機体評価・状況評価を読み込みました。');
+ roundInfo.deploymentChanged=true;
+ for(const id of ['techMe','techFoe'])delete $(id).dataset.machine;
+ drawLaunchScores();
+ if($('diagramDialog').open)drawDiagram();
+ render();
+}
 // Suppress names before a shot can be linked to a later impact or a recap.
 // Still score the original facts and keep generic range / HIT reactions.
 function mentionsMove(text){
@@ -2474,7 +2595,7 @@ const caption=(()=>{
  }
  function hint(){
    $('mergeOption').hidden=layout.mode!=='top';
-   const msg=layout.mode==='top'?(arranging?'ゲージと加点の出発位置をドラッグできます。Shiftで吸い付きを解除。':'白文字は左右の中央から真上に進み、ゲージの上端で止まります。文字が消えると同時に点数が変わります。'):
+   const msg=layout.mode==='top'?(arranging?'ゲージと加点の出発位置をドラッグできます。Shiftで吸い付きを解除。':'体力差と持続技の白文字がゲージに向かって上昇します。その他の補正は有効な間、左右に残ります。'):
      arranging?'枠をドラッグして移動。端と中央に吸い付きます。Shiftで吸い付きを解除、矢印キーで微調整。':
      layout.mode==='bottom'?'字幕と加点を移動できます。ゲージを動かすには、映像内の表示を選びます。':
      '字幕・加点・ゲージを個別に動かせます。位置は自動保存されます。';
@@ -2540,7 +2661,7 @@ const caption=(()=>{
      e.preventDefault();el.focus({preventScroll:true});
      const r=el.getBoundingClientRect();
      grab={el,id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top};
-     if(!arranging&&el.classList.contains('gains')&&e.target!==el){
+     if(!arranging&&el.classList.contains('gains')&&e.target!==el&&!e.target.classList.contains('pinned')){
        const row=e.target.getBoundingClientRect();
        grab.x=e.clientX-row.left+(layout.mode==='top'?(r.width-row.width)/2:el.id==='gainFoe'?r.width-row.width:0);
        grab.y=e.clientY-row.top+(layout.mode==='top'?0:r.height-row.height);
@@ -2594,12 +2715,17 @@ function guideAt(id,time){
 }
 // Each line is a real, net contribution to the gauge. Only a new or
 // changed item gets a new timestamp. The clock weighting is continuous.
-function gainText(battle,on,held){
+function gainText(battle,on,held,pins=[]){
  const r=roundInfo;
  if(!vid||!on||r.done||r.replay||battle.end.final){delete r.gains;return ['','']}
  const feed=r.gains??={active:new Map(),rows:[]};
+ // Table A depends only on the selected pair. Keep it out of the timed
+ // feed so tied matchups, seeks and temporary HUD gaps keep their label.
+ const diagram=battle.opening;
  const current=new Map();
- for(const [raw,amount] of battle.items){
+ for(const item of battle.items){
+   const [raw,amount]=item;
+   if(raw==='機体相性'&&diagram)continue;
    const name=raw.replace(/^(自機|相手)・/,'');
    const label=({
      '大玉が残っている':'大玉','複数の鬼火が残っている':'鬼火','🍈が残っている':'メロン',
@@ -2618,38 +2744,52 @@ function gainText(battle,on,held){
    for(const side of key==='体力差'?[0,1]:[Number(n<0)]){
      const id=key+'/'+side;
      const value=short+((side?-n:n)>0?' ＋':' −')+Math.abs(n);
-     current.set(id,{id,key,side,value,at:t});
+     const pinned=key!=='体力差'&&!battle.sustained?.has(item);
+     current.set(id,{id,key,side,value,at:t,pinned});
    }
  }
  if(!held){
-   if(!current.has('体力差/0'))feed.rows=feed.rows.filter(row=>row.key!=='体力差');
+   // A new band, stage, or manual correction replaces its old value.
+   feed.rows=feed.rows.filter(row=>(!row.pinned&&row.key!=='体力差')||current.has(row.id));
    if(feed.correcting!=null){
      feed.rows=feed.rows.filter(row=>row.side!==feed.correcting||current.has(row.id));
      delete feed.correcting;
    }
    for(const row of current.values()){
-     if(feed.active.get(row.id)?.value===row.value)continue;
+     const previous=feed.active.get(row.id);
+     if(previous?.value===row.value&&previous.pinned===row.pinned)continue;
      feed.rows=feed.rows.filter(old=>old.key!==row.key||current.has(old.id));
      const index=feed.rows.findIndex(old=>old.id===row.id);
      if(index<0)feed.rows.push(row);else feed.rows[index]=row;
    }
    feed.active=current;
  }
- feed.rows=feed.rows.filter(row=>row.at<=t&&t-row.at<4&&!(row.key==='開幕'&&r.timerMoved));
+ feed.rows=feed.rows.filter(row=>row.at<=t&&(row.pinned||t-row.at<4)&&!(row.key==='開幕'&&r.timerMoved));
  const sides=[0,1].map(i=>{
    const rows=feed.rows.filter(row=>row.side===i);
+   const fixed=rows.filter(row=>row.pinned);
+   if(diagram?.known){
+     const {match,left,right}=diagram;
+     if(match===0)fixed.unshift({value:'機体相性 '+left+'対'+right+'（0点）'});
+     else if(i===Number(match<0))fixed.unshift({value:'機体相性 ＋'+Math.abs(match)});
+   }
    const hp=rows.find(row=>row.key==='体力差');
-   // Reserve a slot on both sides until the pair expires, even during a burst.
-   return hp&&rows.length>3&&!rows.slice(-3).includes(hp)?[hp,...rows.slice(-2)]:rows.slice(-3);
+   const moves=rows.filter(row=>!row.pinned&&row!==hp);
+   // Keep both life labels and the latest move visible. Restore displaced
+   // contributions as soon as their slots free up.
+   const slots=GainLines.limit-Number(!!hp);
+   const visible=fixed.slice(0,slots-Number(!!moves.length));
+   pins[i]=visible.length;
+   const count=slots-visible.length;
+   return [...visible,...(hp?[hp]:[]),...(count?moves.slice(-count):[])];
  });
- feed.rows=sides.flat();
  return sides.map(group=>group.map(row=>row.value).join('\n'));
 }
 function showGains(out){
  const centered=out.caption.y>72&&Math.abs(out.caption.x-50)<4;
  $('screen').classList.toggle('split',centered&&out.caption?.layout?.mode!=='top'&&out.gains.some(Boolean));
  caption.show(out);
- for(const [i,id] of ['gainMe','gainFoe'].entries())GainLines.draw($(id),out.gains[i],out.gainEpoch);
+ for(const [i,id] of ['gainMe','gainFoe'].entries())GainLines.draw($(id),out.gains[i],out.gainEpoch,out.caption.gainPins?.[i]);
  caption.clearCaptions(out);
 }
 // Apply the same delivery to scripted cues, live calls, OBS, speech and history.
@@ -2756,12 +2896,14 @@ function render(){
  const diff=roundInfo.awaitingStart?0:fresh?life[0]-life[1]:roundInfo.assessment?.live||roundInfo.finish?null:cue?.[1]??null;
  // Keep a confirmed end across brief HUD gaps. It belongs only to this round
  // and this lead. A late hit, a seek or a new round can invalidate the result.
- let result=evaluate(diff,seconds);
  const r=roundInfo;
  resolveDecision();
- if(playing&&vid&&fresh&&seconds===0&&!r.done&&!r.replay&&!r.pendingEnd&&
-   ($('autoTime').checked?Math.abs(life[0]-life[1])>=2:document.activeElement!==$('sec')))finishByTime(life);
- if(r.pendingEnd?.reason==='time'&&!r.done&&r.assessment)
+ // Only the frame reader can confirm an automatic timeout. Rendering a
+ // cached zero must never manufacture a win, even without a prior score.
+ const waitingForEnd=seconds===0&&($('autoTime').checked||document.activeElement===$('sec'));
+ let result=evaluate(diff,waitingForEnd?null:seconds);
+ if(playing&&vid&&fresh&&seconds===0&&!waitingForEnd&&!r.done&&!r.replay&&!r.pendingEnd)finishByTime(life);
+ if((waitingForEnd||r.pendingEnd?.reason==='time')&&!r.done&&r.assessment)
    result={...result,score:r.assessment.score,end:{},held:true};
  if(r.resultCall){
    const draw=r.winner==='draw',score=draw?0:r.winner==='me'?100:-100;
@@ -2824,13 +2966,14 @@ function render(){
  const mirror=labels[0]&&labels[0]===labels[1];
  const [left,right]=labels.map((name,i)=>name?(mirror?playerSlot(i)+' ':'')+name:playerSlot(i));
  const top=score>0?left:right;
+ const gainPins=[0,0];
  const out={
    stageLabel:stage,
    left,right,
    headline:LiveSubtitles.active?LiveSubtitles.line:talk?headline:'',detail:'',analysis:analysisOn?analysis:'',
-   score:on?(result.end.final?top+' 勝利':score===0?'EVEN　互角':top+' ＋'+Math.abs(score)+'点'):'',
-   gainEpoch,gains:gainText(result,on,result.held&&!deploymentChanged),reason:on&&analysisOn?reason:'',value:score,on,final:!!result.end.final,
-   caption:caption.position,position:50-clamped/2
+   score:on?(result.end.final?top+' 勝利':score===0?'EVEN　互角':left+' '+signedPoints(score)):'',
+   gainEpoch,gains:gainText(result,on,result.held&&!deploymentChanged,gainPins),reason:on&&analysisOn?reason:'',value:score,on,final:!!result.end.final,
+   caption:gainPins.some(Boolean)?{...caption.position,gainPins}:caption.position,position:50-clamped/2
  };
  for(const id of ['left','right','score','reason']){
    if($(id).textContent!==out[id])text(id,out[id]);
@@ -3195,7 +3338,9 @@ bridge?.addEventListener('message',async e=>{
  if(e.data&&typeof e.data==='object'){
    if(e.data.translation){LiveSubtitles.receive(e.data.translation);return}
    if(e.data.moveError){moveStatus(e.data.moveError);return}
-   if(e.data.moveRows){useMoveRows(e.data.moveRows);return}
+   if(e.data.moveRows){useMoveRows(e.data.moveRows,e.data.sustainColumn);return}
+   if(e.data.scoreError){reportScoreError(e.data.scoreError);return}
+   if(e.data.scoreTables){useScoreTables(e.data.scoreTables);return}
    if(e.data.peakId!=null){SpeechOutput.reply(e.data);return}
    if(e.data.catalog===listingId){
      libraryVideos=e.data.videos||[];
@@ -3206,12 +3351,12 @@ bridge?.addEventListener('message',async e=>{
    }
    return;
  }
- if(decoding||Playback.local||Playback.editing||!playing||$('mapDialog').open||$('library').open)return;
+ if(decoding||Playback.local||Playback.editing||!playing||$('mapDialog').open||$('library').open||diagramDialog.open)return;
  decoding=true;
  try{
  const reading=arena,revision=Playback.revision;
  let img=new Image();img.src='data:image/jpeg;base64,'+e.data;await img.decode();
- if(!playing||reading!==arena||revision!==Playback.revision||Playback.local||Playback.editing||$('mapDialog').open||$('library').open)return;
+ if(!playing||reading!==arena||revision!==Playback.revision||Playback.local||Playback.editing||$('mapDialog').open||$('library').open||diagramDialog.open)return;
  const box=$('cast'),shown=!box.hidden&&!box.style.visibility;
  const card=readDisplay(img);
  box.style.visibility='';
@@ -3223,6 +3368,6 @@ bridge?.addEventListener('message',async e=>{
  }finally{decoding=false}
 });
 render();
-if(bridge){$('matrixRow').hidden=false;reloadMoves();refreshMatrix();setInterval(refreshMatrix,2000)}
+if(bridge){$('matrixRow').hidden=false;reloadMoves();reloadScores();refreshMatrix();setInterval(refreshMatrix,2000)}
 
 if(location.hash.startsWith('#url='))acceptURL(new URLSearchParams(location.hash.slice(1)).get('url'));

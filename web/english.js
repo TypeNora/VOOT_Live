@@ -127,9 +127,9 @@ const EnglishCast=(()=>{
        if(c.emotion==='trade')return ['Both sides take a hit.',outlook()];
        if(c.emotion==='close')return ['A hit at melee range.',''];
        if(c.impact){
-         const {i,type,loss,gap:before}=c.impact,who=cap(side(1-i));
+         const {i,type,loss,damage=loss,gap:before}=c.impact,who=cap(side(1-i));
          const line=before>0&&before<loss?' takes the lead.':before===loss?' draws level.':before>0?' cuts the gap.':
-           type.startsWith('first')?' lands the first hit.':loss>=largeDrop?' lands a big hit.':closing()?' scores a hit.':pick(' chips away.',' adds a little damage.',' picks up a few more points.');
+           type.startsWith('first')?' lands the first hit.':damage>=largeDrop?' lands a big hit.':closing()?' scores a hit.':pick(' chips away.',' adds a little damage.',' picks up a few more points.');
          return [who+line,wait||leader||outlook()];
        }
        return ['A hit connects.',leader||outlook()];

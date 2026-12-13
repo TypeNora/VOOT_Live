@@ -203,9 +203,9 @@ const root=path.resolve(process.argv[2]||'web');
      $('sec').value=seconds;
      for(const lifeDelta of [-1,1]){
        const result=evaluate(lifeDelta);
-       valid(result.items.find(([label])=>label==='ダイヤ')[1]===20,'fixed Table A');
-       valid(result.items.find(([label])=>label==='武装補正')[1]===.5,'limited weapon bonus');
-       if(seconds===65)valid(result.score===20.5+lifeDelta,'life and Table A');
+       valid(result.items.find(([label])=>label==='機体相性')[1]===20,'fixed Table A');
+       valid(result.items.find(([label])=>label==='武装補正')[1]===20,'full weapon bonus');
+       if(seconds===65)valid(result.score===40+lifeDelta,'life and Table A');
      }
    }
    $('sec').value=65;
@@ -240,7 +240,7 @@ const root=path.resolve(process.argv[2]||'web');
      const targets=[left,right],paint=s=>targets.forEach(n=>GainLines.draw(n,s));
      const opacity=n=>+getComputedStyle(n).opacity;
      const pos=n=>n.getBoundingClientRect().top;
-     const a='ダイヤ ＋3',b='ステージ ＋1',c='開幕 ＋2',d='体力差 ＋4';
+     const a='機体相性 ＋3',b='ステージ ＋1',c='開幕 ＋2',d='体力差 ＋4';
      const rect=document.getElementById('screen')?.getBoundingClientRect()??{top:0,height:innerHeight};
      const mid=rect.top+rect.height/2;
      paint(a);
