@@ -58,7 +58,7 @@
 <div class="line"><label><input type=checkbox id="autoTime" checked> 残り時間を自動認識</label><small id="roundStatus"></small></div>
 <details id="pointControls"><summary>評価点を編集</summary>
 <p id="diagram"></p>
-<small>表Aを基準に、＋は自機、−は相手に加点します。ステージ補正の空欄は自動です。</small>
+<small>ダイヤは体力差や残り時間にかかわらず表Aの点数をそのまま使います。＋は自機、−は相手に加点します。ステージ補正の空欄は自動です。</small>
 <div class="grid"><label>機体補正（点）<input id="match" type=number step=any placeholder="0"></label><label>ステージ補正（点）<input id="map" type=number step=any placeholder="自動"></label></div>
 <div class="grid"><label>武装補正（点）<input id="weapon" type=number step=any placeholder="未設定" aria-describedby="weaponHelp"></label><label>ゲージ変動の倍率<input id="hp" type=number min=0 step=any value=1></label></div>
 <small id="weaponHelp">武装補正は全ステージ共通です。「保存」で両方向に登録し、視点を入れ替えると符号が反転します。</small>
@@ -68,8 +68,12 @@
 </div>
 <div role="tabpanel" id="screenSettings" aria-labelledby="screenTab" hidden>
 <h3>対戦画面の範囲</h3>
-<p class="cropHelp">配信の枠を除き、体力バーから画面下端まで囲みます。左右分割のときは両方を選択してください。</p>
+<p class="cropHelp">配信の飾り枠を除き、対戦画面の端から端まで囲みます。</p>
+<div class="viewPresets">
+<button type="button" id="singleView" aria-pressed="false" title="ドラッグで1画面に切り替え、比率を自動判別します">1画面を囲む</button>
 <button type="button" id="splitViews" title="16:9の配信枠で、左右に並ぶ4:3の対戦画面をまとめて選択">左右2画面（4:3）</button>
+</div>
+<small>「1画面を囲む」は比率を自動判別します。囲み終わると2Pの枠も解除されます。</small>
 <div class="viewRegion" data-view="0">
  <label for="cropAspect">1P</label>
  <select id="cropAspect" aria-label="1Pの画面比率"><option value="auto">自動</option><option value="wide">16:9</option><option value="classic">4:3</option></select>
@@ -86,6 +90,7 @@
 </div>
 <div class="line region"><button id="fullRegion" type="button" disabled>全体に戻す</button></div>
 <small id="regionInfo">映像全体を判定中</small>
+<small>評価値の精度は映像の画質に左右されます。特に2画面配信では1080p以上を推奨します。</small>
 <small>Escまたはタブの切り替えで、未確定の選択を取り消します。映像を替えると範囲はリセットされます。</small>
 </div>
 <div role="tabpanel" id="detailSettings" aria-labelledby="detailTab" hidden>

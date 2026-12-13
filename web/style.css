@@ -269,7 +269,10 @@ aside{scroll-padding-top:50px}
 #screen:has(#cropLayer:not([hidden])) :is(.captionBounds,.gains){visibility:hidden}
 .region{justify-content:flex-start}
 .cropHelp{font-size:13px;color:#ccd7e4;line-height:1.6;margin:6px 0 12px}
-#splitViews{color:var(--accent);width:100%;padding:6px 3px;font-size:13px;border-color:#34746d}
+.viewPresets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.viewPresets button{color:var(--accent);width:100%;padding:8px 2px;font-size:13px;border-color:#34746d}
+.viewPresets button[aria-pressed=true]{color:#081321;background:var(--accent)}
+#cropLayer.single .selectedRegion{--edge:var(--accent)}
 .viewRegion{display:grid;grid-template-columns:32px 1fr 1.35fr .78fr;gap:6px;align-items:center;margin:6px 0;padding:9px 8px;background:#121e2d;border-radius:7px}
 .viewRegion label{font-size:15px;font-weight:800;color:#ff9099}
 .viewRegion[data-view="1"] label{color:#8cc4ff}

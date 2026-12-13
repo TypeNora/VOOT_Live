@@ -234,6 +234,7 @@ function swapView(automatic){
    (_,sep,space,side)=>sep+space+(side.startsWith('自')?'敵':'自'));
  camera={id:vid,switched:!camera.switched,seat:camera.seat==null?undefined:1-camera.seat,
    autoFlip:automatic?!camera.autoFlip:camera.autoFlip,changed:!!vid};
+ delete arena.fieldCheck;
  // A large change of viewpoint is not an attack. Start the next live
  // comparison from the new camera's first stable pair.
  if(life)life=[life[1],life[0]];
@@ -259,7 +260,11 @@ function swapView(automatic){
    $('rules').replaceChildren();draft.rules.forEach(add);dirty=true;$('profiles').value='';render();
  }else load(key());
 };
+function waitingForNames(){
+ return !arena.inBattle&&arena.nameCheck?.slots.some((s,i)=>!s.confirmed&&!manual.has(i?'foe':'me'));
+}
 function viewpoint(call){
+ if(waitingForNames())return call;
  if(!playing||!vid||!machine('me')||!($('commentary').checked||$('voice').checked)||Object.hasOwn(cupClips,vid)&&!camera.changed)return call;
  if(camera.id!==vid)camera={id:vid};
  const name=abbreviated(machine('me'));
@@ -345,6 +350,30 @@ function matchPlayers(view){
  arena.roster=known;known.at=t;cardReset.roster=null;
  acceptMachines([known.names[i],known.names[1-i]]);
 }
+// A clip may start at READY or in play. The camera robot is in the
+// foreground, even when this is the 2P tile. Never replace a known name.
+function checkField(view){
+ if(!playing||!vid||!view?.pair||view.word||roundInfo.done||roundInfo.replay||
+    !view.data||view.pair.some(x=>x<=0)){
+   delete arena.fieldCheck;return;
+ }
+ const found=['',''];
+ for(const [i,id] of ['me','foe'].entries()){
+   if(val(id)||manual.has(id))continue;
+   const far=!!(i^Number(!!view.flip));
+   const slots=arena.fieldCheck??=[{},{}];
+   if(far&&(view.ready||view.hud?.close)){slots[i]={};continue}
+   const slot=slots[i];
+   if(slot.far===far&&t>=slot.at&&t-slot.at<.1)continue;
+   const previous=slot.far===far&&t>slot.at&&t-slot.at<.7?slot.name:'';
+   const name=CardNames.onField(view.data,far,previous);
+   // Allow one flash to obscure the opponent without extending the window.
+   if(far&&!name&&previous)continue;
+   slots[i]={name,at:t,far};
+   if(name&&name===previous)found[i]=name;
+ }
+ if(found.some(Boolean))acceptMachines(found);
+}
 clearReading();
 function clearFloor(){clearReading();applyFloor('')}
 // Only briefing frames carry reliable machine lettering. Cabinet capture may
@@ -390,6 +419,26 @@ function acceptMachines(names){
    if(!dirty)load(key());else render();
  }
 }
+// The two portraits appear before their name strips. Require agreement
+// across separate video frames and do not read a chapter hint aloud here.
+function confirmCardNames(names,seat){
+ if(!names)return;
+ const state=arena.nameCheck??={slots:[{},{}],seat};
+ if(state.seat!==seat&&seat!=null){
+   state.slots=[{},{}];state.seat=seat;
+ }
+ for(const [i,name] of names.entries()){
+   const slot=state.slots[i];
+   if(slot.confirmed)continue;
+   if(!name){slot.name='';continue}
+   if(slot.name!==name||t<slot.at||t-slot.at>1.2){
+     slot.name=name;slot.at=t;
+   }else if(t-slot.at>=.1)slot.confirmed=name;
+ }
+ const pair=state.slots.map(slot=>slot.confirmed||'');
+ if(pair.every(Boolean))arena.briefNames=pair.slice();
+ acceptMachines(pair);
+}
 function clearAutomaticCard(id,releaseManual=false){
  if(releaseManual){manual.clear();$('autoStage').checked=true}
  const next=screenCardOnly()?[]:Links.card(id);
@@ -401,7 +450,7 @@ function clearAutomaticCard(id,releaseManual=false){
 }
 function changeRegion(){
  if(cardReset)cardReset.roster=null;
- delete arena.roster;delete arena.briefNames;
+ delete arena.roster;delete arena.briefNames;delete arena.nameCheck;delete arena.fieldCheck;
  if(Playback.dual){
    // Drop automatic values that might have come from the other screen.
    clearReading();clearAutomaticCard(vid);
@@ -430,10 +479,9 @@ function identifyStage(data,pair,card,names,seat){
      }
    }
    arena.cardAt=t;
-   if(names?.length===2&&names.every(Boolean))arena.briefNames=names.slice();
    if(card){arena.name=card;arena.source='ブリーフィング'}
    if(seat!=null&&!manual.has('me')&&!manual.has('foe'))camera.seat=seat;
-   acceptMachines(names);
+   confirmCardNames(names,seat);
    applyFloor(arena.name||listed);
    return;
  }
@@ -673,7 +721,10 @@ function detect(data,hud,card=Briefing.read(data),visibleReady,view){
  if(data.length===480*270*4){
    const left=view?.stageView;
    identifyStage(left?.data??data,left?left.pair:pair,card,view?.names,view?.seat);
-   if(card===null)matchPlayers(left||view);
+   if(card===null){
+     matchPlayers(left||view);
+     checkField(left||view);
+   }
  }
  if(card!==null){vision.clear();clearEdge();stable=0;return card}
  const num=battleTime(data,pair,view?.seconds);
@@ -788,28 +839,26 @@ function evaluate(diff,seconds=null){
  if((a||b)&&(!a||+v>=+a)&&(!b||+v<=+b))put(fields[k],p);
  }else if(v===a)put(a,p);
  }
- // At the opening or equal life, preserve Table A's direction. Scale
- // opposing corrections together so the displayed parts still add up.
- // After a real gauge lead, keep the previous half-lead limit.
+ // Only situational points are scaled. Table A stays at face value
+ // throughout play, even when the life lead points the other way.
  const openingFrame=!running&&(seconds===80||roundInfo.started&&!roundInfo.active&&roundInfo.full);
  const lead=openingFrame?0:diff;
  const live=lead==null?0:lead*Math.max(0,override('hp')??1);
- const base=lead?0:match;
- const extra=items.reduce((n,x)=>n+x[1],0)-base;
+ const extra=items.reduce((n,x)=>n+x[1],0)-match;
  function weight(n){
    if(lead)return n===0 ? .5:Math.min(.5,Math.abs(live/n)*.5);
-   if(base&&Math.sign(base)*n<1-Math.abs(base))return (Math.abs(base)-1)/Math.abs(n);
+   if(match&&Math.sign(match)*n<1-Math.abs(match))return (Math.abs(match)-1)/Math.abs(n);
    return 1;
  }
  const scale=weight(extra);
- const adjustment=base+extra*scale;
  const openEffect=extra*scale-(extra-start)*weight(extra-start);
- for(const item of items)if(lead||item[0]!==matchLabel)item[1]*=scale;
- const raw=live+adjustment;
+ for(const item of items)if(item[0]!==matchLabel)item[1]*=scale;
+ const raw=live+extra*scale;
  const end=Comeback.evaluate(raw,lead,seconds,battle.sides,roundInfo.peaks);
- // Apply each sustained move at face value, after both life and clock
- // adjustments. A confirmed result still owns the entire gauge.
+ // Add fixed contributions after life and time adjustments. A confirmed
+ // result (including a draw) still owns the gauge.
  if(!end.final&&seconds!==0){
+   end.score+=match;
    for(const [label,p] of sustained){put(label,p);end.score+=p}
  }
  const score=Opening.round(end.score);
@@ -979,11 +1028,11 @@ function farLeader(pair=haveBars()?life:null){
 function distanceNote(i,at,far=false){
  const who=sideName(i),other=sideName(1-i);
  const notes=ownView(i)?[
-   'リードを生かして、間合いを保てますね。','ここは待てます。'+other+'はどの角度から狙うか。',
+   'リードを生かして、間合いを保てますね。','ここは待てます。'+other+'はどう攻めるか。',
    deathMatch()?'得意な距離を保ったまま、次を狙えます。':'距離を空けたまま時間を使えます。'
  ]:[
    who+'がリード。距離を保って待てます。',
-   who+'はこのまま待てます。'+subjectOf(1-i,'は')+'どの角度から狙うか。',
+   who+'はこのまま待てます。'+subjectOf(1-i,'は')+'どう攻めるか。',
    'リードは'+who+(deathMatch()?'。得意な距離から次を狙えます。':'。間合いを空けて時間を使えます。')
  ];
  if(far)notes.unshift(subjectOf(i,'は')+'得意の遠距離。このまま距離を保ちたいところです。');
@@ -1243,6 +1292,7 @@ const stageReading={
  'BLANK_FRANK':'ブランクフランク','ABANDONED_QUARRY':'洞窟'
 };
 function briefingCall(battle){
+ if(waitingForNames())return null;
  // The stage can arrive a frame later than the layout if an old caption
  // was covering the objective. Give the clear view priority over a chapter.
  if($('autoStage').checked&&!arena.name&&t-arena.cardStart<.85)return null;
@@ -1306,7 +1356,7 @@ function timeCall(n,battle){
    const move=readyMove(i)||($('autoTech').checked?battle.end.choice:null);
    explanation=scriptLines.pick('chasing',t,[
      topic+'ここから攻めたいところ。'+(move?move+'を狙うか。':'何を選ぶか。'),
-     prefix+'どの角度から狙うか。',
+     topic+'どう攻めるか。',
      topic+'待っていられません。次の一手は何か。',
      prefix+'残り時間でどうダメージを取るか。',
      move?prefix+'逆転を狙うなら'+move+'でしょうか。':prefix+'どこで仕掛けるか。'
@@ -1987,7 +2037,7 @@ const moveNotes={
  closeHit:['近いところで一撃を取りました。','この距離でもう一発あるか。','このあとの位置取りにも注目です。','ここから間合いを離すか。','続けて狙うなら距離が大事です。','今度はどちらが先に動くか。','この一撃から攻めをつなぐか。','相手は距離を取り直せるか。'],
  closeMiss:['このあとの間合いに注目です。','ここは続けて狙うか。','次の一撃にも注意が必要です。','相手を見失わずにいけるか。','今度はどちらが先に動くか。','次は間合いを変えて狙うか。','ここで距離を取り直せるか。','相手がどう動くか見たいですね。'],
  slideHit:['移動しながらの一撃が決まりました。','このあとどこで止まるか。','続けて相手を捉えられるか。','当てたあとの距離に注目です。','今度はどの方向に動くか。','この一発から次を狙えるか。','次も動きながら狙うか。','動き出しに注目です。'],
- slideMiss:['止まり際に注意です。','移動した先で相手を捉えられるか。','次はどの角度で狙うか。','ここからどちらに動くか。','このあとの距離に注目です。','次は動きに合わせられるか。','ここからの一発には気をつけたい。','次はタイミングを変えてくるか。'],
+ slideMiss:['止まり際に注意です。','移動した先で相手を捉えられるか。','次はどう攻めるか。','ここからどちらに動くか。','このあとの距離に注目です。','次は動きに合わせられるか。','ここからの一発には気をつけたい。','次はタイミングを変えてくるか。'],
  spread:['#で弾幕を厚くしていく。','この物量がバルの強みです。','できるだけ弾をまいておきたいところ。','次の#も重ねたいですね。','ここは手数で押していきます。','弾幕を切らさずにいきたいですね。','ここでさらに弾数を増やしていく。','#をまけるだけまいておきたいですね。']
 };
 function checkedCall(i,label,outcome){
@@ -2365,7 +2415,11 @@ function speak(out,call){
  const priority=call.kind==='win'?3:call.quickId||call.kind==='correction'?2:1;
  if(val('language')==='en'){SpeechOutput.say(out.headline,out.analysis,false,priority);return}
  const reading=phrase=>phrase.replaceAll('技名','わざめい').replaceAll('1P','ワンピー').replaceAll('2P','ツーピー').replaceAll('🍈','メロン').replaceAll('エビ燕','エビつばめ').replaceAll('前ビ','まえビ').replaceAll('前スラ','まえスラ').replaceAll('斜めスラ','ななめスラ').replaceAll('空前ボム','くうまえボム').replaceAll('CW','シーダブリュー').replaceAll('RW','アールダブリュー').replaceAll('SLC','エスエルシー').replaceAll('S核','エスかく').replaceAll('CD特攻','シーディーとっこう').replaceAll('ABO','エービーオー').replaceAll('1本','いっぽん').replaceAll('一本','いっぽん').replaceAll('二本','にほん').replaceAll('三本','さんぼん').replaceAll('四本','よんほん').replaceAll('五本','ごほん').replaceAll('六本','ろっぽん').replaceAll('七本','ななほん').replaceAll('八本','はっぽん').replaceAll('九本','きゅうほん');
- const pronounce=line=>call.tech&&call.reading?line.split(call.tech.label).map(reading).join(call.reading):reading(line);
+ const pronounce=line=>{
+   // Keep the kanji on screen. Some voices read 番 as つがい in this phrase.
+   const spokenLine=line.replaceAll('リードを守る番です','リードをまもるばんです');
+   return call.tech&&call.reading?spokenLine.split(call.tech.label).map(reading).join(call.reading):reading(spokenLine);
+ };
  SpeechOutput.say(pronounce(out.headline),pronounce(out.analysis),false,priority);
 }
 // Keep the existing subtitle preference. Other items use the same free-space

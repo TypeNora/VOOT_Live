@@ -87,6 +87,26 @@ const root=path.resolve(process.argv[2]||'web');
  }));
  await page.click('#splitViews');
  assert(await page.evaluate(()=>Playback.sampleViews().length===2&&Playback.sampleViews().every(v=>v.classic)));
+ const prior=await page.evaluate(()=>Playback.sampleViews().map(v=>v.c));
+ for(const cancel of ['Escape','tab','button']){
+   await page.click('#singleView');
+   await page.mouse.click(rect.x+120,rect.y+100);
+   assert(await page.evaluate(()=>Playback.editing&&$('cropBox2').hidden));
+   if(cancel==='Escape')await page.keyboard.press('Escape');
+   if(cancel==='tab'){await page.click('#matchTab');await page.click('#screenTab')}
+   if(cancel==='button')await page.click('#singleView');
+   assert.deepEqual(await page.evaluate(()=>Playback.sampleViews().map(v=>v.c)),prior);
+   assert(await page.evaluate(()=>!Playback.editing&&$('cropAspect').value==='classic'&&$('cropAspect2').value==='classic'));
+ }
+ for(const width of [.82,.61]){
+   await page.click('#singleView');
+   await page.mouse.move(rect.x+rect.w*(width+.06),rect.y+rect.h*.91);await page.mouse.down();
+   await page.mouse.move(rect.x+rect.w*.06,rect.y+rect.h*.09,{steps:4});await page.mouse.up();
+   const data=await page.evaluate(()=>[Playback.editing,Playback.sampleViews().length,Playback.sampleRect().classic,
+     $('clearRegion2').disabled,$('cropAspect').value,$('cropAspect2').value,$('singleView').textContent]);
+   assert.deepEqual(data,[false,1,width<.8,true,'auto','auto','1画面を囲む']);
+   await page.click('#splitViews');
+ }
  if(process.argv[3])console.log('preset',await page.evaluate(()=>{
    const c=document.createElement('canvas');c.width=fixture.width;c.height=fixture.height;c.getContext('2d').drawImage(fixture,0,0);
    Object.defineProperties(c,{videoWidth:{value:c.width},videoHeight:{value:c.height}});

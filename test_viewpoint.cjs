@@ -44,7 +44,8 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
   const scores=[];
   for(const p of [[96,100],[96,87],[76,87]]){
    life=p;seen=Date.now();barTime=t;render();scores.push($('score').textContent);
-   ok($('score').textContent.startsWith(p[0]<p[1]?'テムジン':'バルバドス'),'lead '+p+' '+$('score').textContent);
+   // Table A gives Temjin 20 points even when Bal leads on life.
+   ok($('score').textContent==='テムジン ＋'+(20-p[0]+p[1])+'点','fixed matchup '+p+' '+$('score').textContent);
   }
   const v=document.createElement('canvas');v.width=480;v.height=270;
   Object.defineProperties(v,{videoWidth:{value:480},videoHeight:{value:270}});
@@ -68,6 +69,40 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{pa
   $('programMode').click();
   const b=$('screen').getBoundingClientRect();
   ok(b.left>=-1&&b.right<=innerWidth+1&&Math.abs(b.left+b.width/2-innerWidth/2)<1,'OBS centred');
+  const blank=new Uint8ClampedArray(480*270*4);
+  ok(!CardNames.read(blank,0)&&!CardNames.read(blank,1),'black name strips');
+  ok(!CardNames.onField(blank,false)&&!CardNames.onField(blank,true),'no visible robots');
+  $('resetCard').click();
+  const pair=['アファームドBT','テムジン'];
+  confirmCardNames(['',''],0);
+  t+=.2;confirmCardNames(pair,0);confirmCardNames(pair,0);
+  ok(!val('me')&&!val('foe')&&waitingForNames(),'do not confirm the same frame twice');
+  t+=.2;confirmCardNames(pair,0);
+  ok(val('me')===pair[0]&&val('foe')===pair[1]&&!waitingForNames(),'stable briefing');
+  $('resetCard').click();
+  const readField=CardNames.onField;
+  CardNames.onField=(pixels,far)=>pair[Number(far)];
+  const shot={data:blank,pair:[82,91],ready:true};
+  const step=()=>{t+=.2;checkField(shot)};
+  step();step();
+  ok(val('me')===pair[0]&&!val('foe'),'foreground only during READY');
+  shot.ready=false;step();step();
+  ok(val('foe')===pair[1],'opponent after READY');
+  $('resetCard').click();shot.flip=true;
+  step();step();
+  ok(val('me')===pair[1]&&val('foe')===pair[0],'reversed view');
+  $('resetCard').click();shot.flip=false;step();
+  $('me').value='ライデン';$('me').onchange();step();step();
+  ok(val('me')==='ライデン'&&val('foe')===pair[1],'manual change wins');
+  CardNames.onField=readField;
+  const say=SpeechOutput.say;
+  let audio;
+  SpeechOutput.say=msg=>audio=msg;
+  $('voice').checked=true;
+  const caption={headline:'リードを守る番です。',analysis:''};
+  speak(caption,{t:t+1,kind:'play'});
+  ok(audio==='リードをまもるばんです。'&&caption.headline==='リードを守る番です。','pronunciation '+audio);
+  SpeechOutput.say=say;
   return scores;
  });
  console.log(result);

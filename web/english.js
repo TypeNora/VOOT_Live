@@ -74,7 +74,7 @@ const EnglishCast=(()=>{
    const a=cap(side(0)),b=cap(side(1)),n=roundInfo.number||1;
    const far=farLeader();
    const wait=far==null?'':cap(side(far))+' can protect the lead at a distance.';
-   const outlook=()=>wait||pick('Which angle will they take?','Watch the distance between them.','Who can find the next opening?');
+   const outlook=()=>wait||pick('How will they attack?','Watch the distance between them.','Who can find the next opening?');
    const gap=haveBars()?life[0]-life[1]:roundInfo.assessment?.diff;
    const leader=gap==null?'':gap===0?'They are level.':cap(side(Number(gap<0)))+' leads by '+Math.abs(Math.round(gap))+' points.';
    const pov='We’re watching from '+side(0)+'’s perspective.';

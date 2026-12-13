@@ -199,14 +199,23 @@ const root=path.resolve(process.argv[2]||'web');
    $('swap').click();valid(evaluate(0).match===-20&&matchNote(t,evaluate(0)).includes('バル'),'Table A reversed');$('swap').click();
    $('weapon').value=20;$('weapon').dispatchEvent(new Event('input',{bubbles:true}));
    valid(evaluate(0).score===40&&latest.gains[0].includes('武装補正 ＋20'),'signed addition');
-   valid(evaluate(-1).score<0&&evaluate(1).score>0,'life priority');
+   for(const seconds of [65,21,20,19,1]){
+     $('sec').value=seconds;
+     for(const lifeDelta of [-1,1]){
+       const result=evaluate(lifeDelta);
+       valid(result.items.find(([label])=>label==='ダイヤ')[1]===20,'fixed Table A');
+       valid(result.items.find(([label])=>label==='武装補正')[1]===.5,'limited weapon bonus');
+       if(seconds===65)valid(result.score===20.5+lifeDelta,'life and Table A');
+     }
+   }
+   $('sec').value=65;
    $('swap').click();
    valid(val('weapon')==='-20'&&evaluate(0).score===-40,'draft reverse');$('save').click();
    $('stage').value='UNDERSEA_PLANT';load(key());
    valid(val('weapon')==='-20'&&evaluate(0).score===-40,'underwater form');$('swap').click();
    valid(val('weapon')==='20'&&evaluate(0).score===40,'opposite');
    $('foe').value='テムジン';load(key());valid(val('weapon')==='','other pair');
-   return 'Weapon effects, stage independence, opposite views and life priority passed.';
+   return 'Weapon effects, stage independence, opposite views and fixed Table A passed.';
  });
  console.log(ratings);
  await page.reload();
@@ -242,7 +251,9 @@ const root=path.resolve(process.argv[2]||'web');
      }
      await wait(170);
      for(const box of targets)valid(opacity(box.firstChild)>0&&opacity(box.firstChild)<1,'fade in');
-     await wait(300);
+     // Wait for the actual fade, which can start late on a busy renderer.
+     await Promise.all(targets.flatMap(box=>box.firstChild.getAnimations()
+       .filter(a=>a.effect.getKeyframes().some(k=>'opacity' in k)).map(a=>a.finished)));
      const y=targets.map(n=>pos(n.firstChild));
      paint([a,b].join('\n'));paint([a,b,c].join('\n'));
      for(const [i,box] of targets.entries()){

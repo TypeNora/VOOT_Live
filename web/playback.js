@@ -52,10 +52,12 @@ const Playback=(()=>{
  const sampleRect=()=>sampleViews()[0];
  const selects=[el('selectRegion'),el('selectRegion2')],ratios=[el('cropAspect'),el('cropAspect2')];
  const erase=[el('clearRegion'),el('clearRegion2')],boxes=[el('cropBox'),el('cropBox2')];
- function paint(rect=selected[editingSide]){
+ const single=el('singleView');
+ let selectingSingle=false;
+ function paint(rect=selectingSingle?null:selected[editingSide]){
    const b=bounds(),r=layer.getBoundingClientRect();
    boxes.forEach((box,i)=>{
-     const c=i===editingSide?rect:selected[i];
+     const c=i===editingSide?rect:selectingSingle?null:selected[i];
      box.hidden=!c;
      if(c)Object.assign(box.style,{left:(b.x-r.x+c.x*b.w)+'px',top:(b.y-r.y+c.y*b.h)+'px',width:c.w*b.w+'px',height:c.h*b.h+'px'});
    });
@@ -64,26 +66,32 @@ const Playback=(()=>{
    if(layer.hidden)return;
    if(drag&&layer.hasPointerCapture(drag.id))layer.releasePointerCapture(drag.id);
    layer.hidden=true;drag=null;generation++;
-   selects[editingSide].textContent=(editingSide+1)+'Pを囲む';note();
+   if(selectingSingle){
+     selectingSingle=false;single.textContent='1画面を囲む';single.setAttribute('aria-pressed','false');
+     layer.classList.remove('single');boxes[0].dataset.label='1P';
+   }else selects[editingSide].textContent=(editingSide+1)+'Pを囲む';
+   note();
  }
  function updateRegions(){
    generation++;
    const views=sampleViews();
    const n=selected.filter(Boolean).length;
    el('fullRegion').disabled=!n;
-   el('regionInfo').textContent=!n?'映像全体を判定中':n===2?'機体とステージは左画面から読み取り、体力は両画面で照合します。':(selected[0]?'1P':'2P')+'画面から判定します。';
+   el('regionInfo').textContent=!n?'映像全体を判定中':n===2?'機体とステージは左画面から読み取り、体力は両画面で照合します。':'1画面（'+(selected[0]?'1P':'2P')+'）で判定中';
    for(const i of [0,1]){
      const c=selected[i],v=views.find(view=>view.side===i);
      erase[i].disabled=!c;
      el(i?'regionStatus2':'regionStatus').textContent=c?(v.classic?'4:3':'16:9')+'　幅 '+Math.round(c.w*100)+'% × 高さ '+Math.round(c.h*100)+'%':'未選択';
    }
  }
- function applyRegion(rect,i){
+ function applyRegion(rect,i,one=false){
    endCrop();
-   if(i==null)selected=[null,null];else selected[i]=rect;
+   if(one){
+     selected=[rect,null];ratios.forEach(s=>s.value='auto');
+   }else if(i==null)selected=[null,null];else selected[i]=rect;
    updateRegions();
    changeRegion();
-   note(selected.some(Boolean)?'選択した範囲で判定します。':'映像全体で判定します。');
+   note(one?'1画面で判定します。画面比率は自動です。':selected.some(Boolean)?'選択した範囲で判定します。':'映像全体で判定します。');
  }
  function fit(c,i,dx=0,dy=0){
    const b=bounds(),aspect=ratios[i].value;
@@ -103,18 +111,25 @@ const Playback=(()=>{
    applyRegion(selected[0],0);
    note('左右の4:3画面を選択しました。「1Pを囲む」「2Pを囲む」で片側ずつ調整できます。');
  };
+ function beginCrop(i,one=false){
+   if(!layer.hidden){
+     const cancel=editingSide===i&&selectingSingle===one;
+     endCrop();if(cancel)return;
+   }
+   if(!vid){note('先に動画を開くか、ウィンドウを選択してください。');return}
+   if(caption.moving)el('moveCaption').click();
+   // Keep both saved rectangles and ratios intact until a valid drag ends.
+   editingSide=i;selectingSingle=one;
+   if(one){layer.classList.add('single');boxes[0].dataset.label='1画面';single.setAttribute('aria-pressed','true')}
+   layer.hidden=false;generation++;paint();layer.focus({preventScroll:true});
+   (one?single:selects[i]).textContent='取り消す';
+   note((one?'1画面として使う':(i+1)+'Pの')+'対戦画面をドラッグで囲んでください。Escで取り消し。',0);
+ }
+ single.onclick=()=>beginCrop(0,true);
  for(const i of [0,1]){
    erase[i].onclick=()=>applyRegion(null,i);
-   ratios[i].onchange=()=>{if(selected[i])applyRegion(fit(selected[i],i),i)};
-   selects[i].onclick=()=>{
-     if(!layer.hidden){endCrop();if(editingSide===i)return}
-     if(!vid){note('先に動画を開くか、ウィンドウを選択してください。');return}
-     if(caption.moving)el('moveCaption').click();
-     editingSide=i;
-     layer.hidden=false;generation++;paint();layer.focus({preventScroll:true});
-     selects[i].textContent='取り消す';
-     note((i+1)+'Pの対戦画面をドラッグで囲んでください。Escで取り消し。',0);
-   };
+   ratios[i].onchange=()=>{endCrop();if(selected[i])applyRegion(fit(selected[i],i),i)};
+   selects[i].onclick=()=>beginCrop(i);
  }
  function position(e){
    const b=bounds();
@@ -122,7 +137,8 @@ const Playback=(()=>{
  }
  function rectangle(e){
    const [x,y]=position(e);
-   return fit({x:Math.min(drag.x,x),y:Math.min(drag.y,y),w:Math.abs(x-drag.x),h:Math.abs(y-drag.y)},editingSide,x-drag.x,y-drag.y);
+   const area={x:Math.min(drag.x,x),y:Math.min(drag.y,y),w:Math.abs(x-drag.x),h:Math.abs(y-drag.y)};
+   return selectingSingle?{...area,aspect:'auto'}:fit(area,editingSide,x-drag.x,y-drag.y);
  }
  layer.onpointerdown=e=>{
    if(e.button!==0||drag)return;
@@ -135,7 +151,7 @@ const Playback=(()=>{
    if(drag?.id!==e.pointerId)return;
    const rect=rectangle(e),b=bounds();drag=null;
    if(rect.w*b.w<80||rect.h*b.h<45){paint();note('範囲が小さすぎます。画面全体を囲み直してください。',0);return}
-   applyRegion(rect,editingSide);
+   applyRegion(rect,editingSide,selectingSingle);
  };
  layer.onpointercancel=endCrop;
  window.addEventListener('resize',()=>{generation++;if(!layer.hidden){drag=null;paint()}});
