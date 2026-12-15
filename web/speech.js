@@ -114,7 +114,7 @@ const SpeechOutput=(()=>{
    rangeSpeaker.disabled=!range.checked||!rangeSpeaker.value;
    if(rangeSpeaker.disabled||rangeSpeaker.value!==previous)stopRange();
    rangeStatus.textContent=!range.checked?'距離の同時読み上げはオフです。':rangeSpeaker.disabled?
-     '別のWindows音声が見つからないため、実況2を休止しています。':'距離が変わると、別のWindows音声ですぐに伝えます。';
+     '別のWindows音声が見つからないため、実況2を休止しています。':'対戦中に1秒ごとに間合いを確認し、変化したときだけ別の声で伝えます。';
  }
  const rangeEnabled=()=>!!host&&enabled()&&!previewing&&volume.valueAsNumber>0&&range.checked&&!rangeSpeaker.disabled&&!!rangeSpeaker.value;
  function sayRange(text){

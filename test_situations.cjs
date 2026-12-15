@@ -91,7 +91,7 @@ const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'');
      t+=2;
      if(!roundInfo.rangeAnnounced)SituationLines.distance(b);
      // Exercise the real dispatch path after a quiet, stable interval.
-     delete roundInfo.rangeCue;delete roundInfo.rangeAt;lastCall=null;roundInfo.near=true;
+     delete roundInfo.rangeCue;delete roundInfo.rangeAt;lastCall=null;
      render();t+=1.25;seen=Date.now();render();
      ok(latest.analysis===tag+'の解説。','band '+dist+' '+latest.analysis);
      ok(SituationLines.distance(b)==='','do not repeat');

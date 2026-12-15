@@ -10,7 +10,7 @@
 
 **[VOOT LIVE をダウンロード（ZIP 版・インストール不要）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)**
 
-[過去のバージョンを選ぶ](#リリース履歴) ・ [すべてのリリースと更新内容](https://github.com/TypeNora/VOOT_Live/releases)
+[更新履歴](更新履歴.md) ・ [過去のバージョンを選ぶ](#リリース履歴) ・ [すべてのリリース](https://github.com/TypeNora/VOOT_Live/releases)
 
 1. `VOOT_Live_win-x64.zip` を右クリックし、**すべて展開** を選びます。
 2. 展開した `VOOT_Live` フォルダーの **VootLive.exe** を開きます。移動するときはフォルダーごと移してください。
@@ -28,6 +28,7 @@
 
 | バージョン | ZIP 版 | インストーラー | 主な機能 |
 | --- | --- | --- | --- |
+| [v1.1.1](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.1.1) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.1/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.1/VOOT_Live_Setup_1.1.1_win-x64.msi) | 対戦中の間合いと残り秒数を1秒ごとに確認。古い距離表示と実況の繰り返しを改善 |
 | [v1.1.0](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.1.0) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.0/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.0/VOOT_Live_Setup_1.1.0_win-x64.msi) | 1R〜3Rへの移動、距離を伝える実況2、機体相性と共通実況の編集 |
 | [v1.0.0](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.0.0) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.0.0/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.0.0/VOOT_Live_Setup_1.0.0_win-x64.msi) | 実況・解説、評価ゲージ、巻き戻し時の評価復元 |
 
@@ -98,13 +99,15 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 
 距離100未満は近接間合い、100以上200未満は近距離、200以上300未満は中距離、300以上は遠距離です。
 
-数字が一部隠れたときは、黄色の百の位が「1」なら近距離、「2」なら中距離、「3」なら遠距離と判定します。白は遠距離（400以上）、赤は近接間合い、青は密着です。密着には近接間合いの点数と解説設定を使います。同じ区分を2回確認してから切り替え、読み取れない間は直前の区分を保ちます。
+数字が一部隠れたときは、黄色の百の位が「1」なら近距離、「2」なら中距離、「3」なら遠距離と判定します。白は遠距離（400以上）、赤は近接間合い、青は密着です。密着には近接間合いの点数と解説設定を使います。間合いが変わったときは、直近の2枚で一致した区分を使います。
+
+対戦中だけ、再生時間で1秒ごとに間合いと残り秒数を確認します。読めなかった項目は読み上げません。間合いが読めないときは、直前の判定を点数の計算にだけ使い、距離の白文字を消します。
 
 ### 試合の紹介と実況2
 
 試合の最初に、機体の組み合わせとステージの特徴を紹介します。ブリーフィングで紹介済みの内容は繰り返しません。第2ラウンド以降は、大きなREADYが見えた時点で前のラウンドの評価をリセットします。開幕点はREADYが消えてから2秒後に外れます。
 
-「詳細設定 → 実況2」をオンにすると、距離の変化を確認した時点で、実況や解説の途中でも別の声が短く伝えます。「読み上げ」もオンにしてください。実況2には、ほかの担当と重ならないWindows音声を選べます。使える声がなければ実況2は休止します。
+「詳細設定 → 実況2」をオンにすると、間合いが変わったときに別の声で短く伝えます。案内は3秒以上空け、同じ間合いに戻っても前の案内から10秒未満なら繰り返しません。「読み上げ」もオンにしてください。実況2には、ほかの担当と重ならないWindows音声を選べます。使える声がなければ実況2は休止します。
 
 「対戦動画」の一覧から選んだ動画が終わると「次の動画」を押せます。次がない場合やURLで開いた場合は「動画を選ぶ」から次の対戦を選べます。
 

@@ -587,7 +587,7 @@ function viewpoint(call){
  if(camera.id!==vid)camera={id:vid};
  const name=abbreviated(machine('me'));
  if((!camera.told||camera.told!==name||camera.changed)&&!['win','replay','last'].includes(call?.kind)&&
-   (camera.changed||!['special','tech','near','impact','burst','change','edge','danger'].includes(call?.kind))){
+   (camera.changed||!['special','tech','impact','burst','change','edge','danger'].includes(call?.kind))){
    const switching=camera.changed||!!camera.told;
    const label=name+'視点'+(switching?'':'で実況します。');
    camera.told=name;camera.changed=false;
@@ -955,18 +955,64 @@ function conditions(){
  return state;
 }
 function clearTime(){autoSec=prior=null;autoAt=0;clockTime=-Infinity}
-// Only the distance band is reliable across compressed frames. Require
-// two consistent reads in video time and keep the last confirmed band on a gap.
-function trackDistance(data){
+// Only a running round needs range and countdown commentary. Reuse playback
+// time, so pausing a video or receiving several frames cannot advance the check.
+function battleInProgress(r){
+ return playing&&vid&&!endedVideo&&!cardReset?.waiting&&r.started&&r.timerMoved&&
+   !r.awaitingStart&&!r.pendingEnd&&!r.replay&&!r.done&&!r.finish;
+}
+// Keep at most two references to existing frames until the next check. Do not
+// run the digit matcher on every capture or count the same instant twice.
+function collectBattleFrame(data,clockVisible){
+ const r=roundInfo;
+ if(!battleInProgress(r))return;
+ r.clockVisible=clockVisible;
+ if(!data){r.rangeFrame=r.previousFrame=null;return}
+ r.battleHudAt=t;
+ if(val('dist')!==''||!val('me')||!val('foe'))return;
+ if(r.rangeFrame?.at!==t)r.previousFrame=r.rangeFrame;
+ r.rangeFrame={at:t,data};
+}
+function readBand(frame){
  const hint={};
- const distance=Vision.readDistance(data,hint);
- const band=PositionPoints.band(distance,hint);
- if(!band)return;
- const r=roundInfo,prev=r.distanceRead,contact=hint.color==='blue'&&band===1;
- if(prev?.band===band&&t>prev.at&&t-prev.at<=.8){
-   if(r.distanceBand!==band||prev.contact===contact){r.distanceBand=band;r.distanceContact=contact&&prev.contact}
+ const band=PositionPoints.band(Vision.readDistance(frame.data,hint),hint);
+ return band?{band,contact:band===1&&hint.color==='blue'}:null;
+}
+function trackDistance(r){
+ const latest=r.rangeFrame,previous=r.previousFrame;
+ r.rangeFrame=r.previousFrame=null;
+ const last=r.distanceRead;
+ r.distanceRead=null;
+ if(!latest||t<latest.at||t-latest.at>.8)return;
+ const current=readBand(latest);
+ if(!current)return;
+ // A change needs agreement from a second recent picture. A blank, an
+ // ambiguous colour or a single frame cannot renew the old on-screen label.
+ if(!last||last.band!==current.band||last.contact!==current.contact){
+   if(!previous||previous.at>=latest.at||latest.at-previous.at>.8)return;
+   const other=readBand(previous);
+   if(other?.band!==current.band||other.contact!==current.contact)return;
  }
- r.distanceRead={at:t,band,contact};
+ r.distanceBand=current.band; // Retain just this scoring input during a gap.
+ r.distanceRead={...current,at:t};
+}
+function checkBattleSecond(seconds){
+ const r=roundInfo;
+ if(!playing)return null;
+ if(!battleInProgress(r)||seconds===0||r.battleHudAt!=null&&t-r.battleHudAt>1){
+   if(r.nextCheck!=null||r.rangeFrame){
+     r.nextCheck=r.rangeFrame=r.previousFrame=r.distanceRead=null;
+     prevTime=null;
+   }
+   return null;
+ }
+ if(r.nextCheck!=null&&t<r.nextCheck)return null;
+ // Skip missed seconds rather than playing a backlog on resume.
+ r.nextCheck=r.nextCheck==null?t+1:r.nextCheck+Math.floor(t-r.nextCheck)+1;
+ trackDistance(r);
+ const fresh=!$('autoTime').checked||r.clockVisible!==false&&clockTime<=t&&t-clockTime<=.8&&clockTime>(r.clockCheckedAt??-Infinity);
+ r.clockCheckedAt=clockTime;
+ return {seconds:fresh?seconds:null};
 }
 // Read the score before the replay removes the live gauges. A bar can
 // blink or round to the same length as its opponent. Prefer new win lights
@@ -1125,7 +1171,7 @@ function detect(data,hud,card=Briefing.read(data),visibleReady,view){
  }
  followRounds(pair,num);
  if($('autoTime').checked&&num===autoSec&&clockTime===t&&timerHasMoved(num))roundInfo.timerMoved=true;
- if(pair&&machine('me')&&machine('foe'))trackDistance(data);
+ collectBattleFrame(pair?data:null,num!=null&&num===autoSec&&clockTime===t);
  if(playing&&vid&&val('stage')==='UNDERSEA_PLANT'){
    // The HUD can flash during a hit. The edge is independent of the value
    // of the gauges, as long as a recent live HUD confirms we are in play.
@@ -1167,13 +1213,13 @@ function evaluate(diff,seconds=null){
  if(openingDone)opening.start=0;
  const {start}=opening;
  put('開幕',start);
- const band=state.distance==null?roundInfo.distanceBand:PositionPoints.band(state.distance);
- const contact=state.distance==null&&band===1&&!!roundInfo.distanceContact;
+ const band=state.distance==null?roundInfo.distanceRead?.band:PositionPoints.band(state.distance);
+ const contact=state.distance==null&&band===1&&!!roundInfo.distanceRead.contact;
  const label=contact?'密着':PositionPoints.labels[band];
- const range=running?PositionPoints.difference(state.me.name,state.foe.name,band,diff):0;
- const inferred=state.distance==null&&!!band;
- setIfChanged($('dist'),'placeholder',inferred?label:state.distance!=null?String(state.distance):'自動判別待ち');
- put(label,range);
+ const scoringBand=state.distance==null?roundInfo.distanceBand:band;
+ const range=running?PositionPoints.difference(state.me.name,state.foe.name,scoringBand,diff):0;
+ setIfChanged($('dist'),'placeholder',state.distance!=null?String(state.distance):label||'自動判別待ち');
+ put(label||'距離補正',range);
  state.seconds=seconds;
  // A press during a brief HUD dropout still uses this round's last known life.
  if(!haveBars()&&roundInfo.assessment?.pair){
@@ -1309,12 +1355,11 @@ function spreadNotes(i){
 }
 function describeFactor([label,points],at){
  const i=Number(points<0),who=sideName(i);
- const fact=label.slice(3);
+ const fact=label.slice(3).replace('ダッシュ攻撃を避けて近接間合い','ダッシュ攻撃を回避');
  const variants=[
   ['多数展開',spreadNotes(i)],
   ['閉じ込め',['囲いの中では逃げ道が限られます。','出口を探す間に、次の攻めを重ねられます。','移動先を絞ったところに追撃を狙えます。']],
   ['温存',[subjectOf(1-i,'は')+'近い距離でレーザーを警戒する必要があります。','撃たずに構えているだけでも、正面を通りづらい距離です。','この間合いでの切り札が、まだ残っています。']],
-  ['近接間合い',['両者の間合いが詰まっています。','近い距離で向き合っています。','近接間合いです。']],
   ['ダッシュ攻撃',['相手を見失わずにかわしました。反撃の機会です。','攻撃の終わり際を正面から狙えます。','かわした先で相手を捉えています。','視界に残してかわしました。振り向く手間がいりません。']],
   ['背後',['振り向かれる前に攻めたい場面です。','視界の外から先手を取れます。','ここは振り向き際が狙い目です。']],
   ['しびれ',['動けない間に追撃できる距離です。','射程内です。動き出す前に追撃を狙えます。','すでに射程内。ここは攻めを重ねる機会です。']],
@@ -1430,7 +1475,7 @@ function reactToChange(at){
 // not count towards the five seconds, nor does a held distance after HUD loss.
 function trackCloseBattle(battle,action){
  const r=roundInfo,rx=r.reaction;
- const known=battle.distance!=null||r.distanceRead&&r.distanceRead.band===r.distanceBand&&t-r.distanceRead.at<=.8;
+ const known=!!battle.band;
  const close=known?battle.band===1||battle.band===2:
    t-(r.closeAt??-Infinity)<.6||battle.sides.some(side=>side.inMelee===true);
  const run=r.closeBattle;
@@ -1528,7 +1573,7 @@ function seeMoves(data,pair,hud,flip=false){
  const {close,hit}=hud||Vision.melee(data);
  if(close)r.closeAt=t;
  const melee=close||t-(r.closeAt??-Infinity)<.4||
-   (val('dist')?PositionPoints.band(+val('dist'))===1:r.distanceBand===1&&t-(r.distanceRead?.at??-Infinity)<.6);
+   (val('dist')?PositionPoints.band(+val('dist'))===1:r.distanceRead?.band===1&&t-r.distanceRead.at<.6);
  if(hit&&melee){
    if(t-(r.hitSeen??-Infinity)>.8)r.hitInput=t;
    r.hitSeen=t;
@@ -1825,14 +1870,14 @@ const SituationLines=(()=>{
    const me=val('me');
    return pick([me+'/'+val('stage'),me+'/全ステージ'],at);
  }
- function distance(battle,near=false){
-   const r=roundInfo,band=near?1:battle.band,me=val('me');
+ function distance(battle){
+   const r=roundInfo,band=battle.band,me=val('me');
    if(!playing||!vid||!me||!band||!r.started||!r.timerMoved||r.awaitingStart||r.replay||r.done||r.pendingEnd||
       r.reaction||battle.end.final||val('language')!=='ja')return '';
-   if(!near&&battle.distance==null&&!(r.distanceRead?.band===band&&t-r.distanceRead.at<=.8))return '';
+   if(battle.distance==null&&r.distanceRead?.band!==band)return '';
    const id=me+'/'+band;
    if(r.rangeCue!==id){r.rangeCue=id;r.rangeSince=t;r.rangeAnnounced=false}
-   if(r.rangeAnnounced||t-(r.rangeAt??-Infinity)<8||!near&&t-r.rangeSince<1)return '';
+   if(r.rangeAnnounced||t-(r.rangeAt??-Infinity)<8||t-r.rangeSince<1)return '';
    const note=rangeText(band);
    if(note){r.rangeAt=t;r.rangeAnnounced=true}
    return note;
@@ -1929,22 +1974,22 @@ function timeCall(n,battle){
  }
  return {...makeCall(t,header,explanation,'clock'),seconds:n};
 }
-function timeCheck(busy,battle){
- const seconds=remaining();
- if(seconds==null||!playing)return;
+function timeCheck(busy,battle,seconds){
  const before=prevTime;
  prevTime=seconds;
+ if(seconds==null||seconds<=0)return;
  for(const n of [60,30]){
    if(clockCalls.has(n)||before==null||before<=n||seconds>n||before-seconds>2.5)continue;
    clockCalls.add(n);
    if(!busy&&t-lastChange>=3&&(!lastCall||t-lastCall.t>=3)){
-     lastCall=timeCall(n,battle);
+     const current=Math.ceil(seconds);
+     clockCalls.add(current);
+     lastCall=timeCall(current,battle);
    }
  }
 }
-function idleTimeCall(battle){
+function idleTimeCall(battle,seconds){
  const r=roundInfo;
- const seconds=remaining();
  if(!playing||!vid||!timerHasMoved(seconds)||seconds<=0||r.pendingEnd||r.reaction||
     r.done||r.finish||r.replay||t-lastChange<5||t-r.idleSince<5||t-(r.lastClock??-Infinity)<9)return null;
  const n=Math.ceil(seconds);
@@ -1985,8 +2030,7 @@ function dangerCall(battle){
  ]);
  return makeCall(t,line,note,'danger');
 }
-function quietCall(battle){
- const seconds=$('autoTime').checked||clock?remaining():null;
+function quietCall(battle,seconds){
  if(playing&&roundInfo.full&&!roundInfo.drawCalled&&seconds!=null&&seconds>0&&seconds<40&&
     haveBars()&&life.every(v=>v===100)&&t-lastChange>=3){
    roundInfo.drawCalled=true;quiet.announced=true;
@@ -2860,24 +2904,24 @@ function rangeLine(battle){
  return label+({'苦手':'。この距離はやることがあまりないですね。','得意':'。得意な間合いです。','遠距離でリード':'。ここは待てます。'}[kind]||'です。');
 }
 function rangeLive(battle){
- const r=roundInfo;
- if(!playing||!vid||!SpeechOutput.rangeEnabled()||LiveSubtitles.active||cardReset?.waiting||
-    !val('me')||!val('foe')||!battle.band||!r.started||!r.timerMoved||r.awaitingStart||
-    r.replay||r.done||r.pendingEnd||battle.end.final)return false;
- const read=r.distanceRead;
- return battle.distance!=null||read?.band===battle.band&&t>=read.at&&t-read.at<=.8;
+ return !!battle.band&&val('me')&&val('foe')&&!LiveSubtitles.active&&!battle.end.final&&
+   SpeechOutput.rangeEnabled();
 }
 function distanceCast(battle){
  const r=roundInfo;
  if(!rangeLive(battle))return;
  const id=[val('me'),val('foe'),battle.band,battle.contact,val('language')].join('/');
- // Only the current confirmed band can replace a cue. Never queue stale ranges.
+ // Record even a suppressed entry: waiting in that band must not trigger a
+ // delayed repeat. A missing observation does not count as a transition.
  if(r.spokenRange===id)return;
  r.spokenRange=id;
+ const calls=r.rangeCalls??=[];
+ if(t-(r.rangeAt??-Infinity)<3||t-(calls[battle.band]??-Infinity)<10)return;
  const japanese=val('language')==='ja';
  const line=japanese?SituationLines.display(abbreviated(rangeLine(battle))):rangeLine(battle);
  const utterance=japanese?pronounceLine(line):line;
  if(SpeechOutput.sayRange(utterance)){
+   calls[battle.band]=t;
    r.rangeCue=val('me')+'/'+battle.band;r.rangeAnnounced=true;r.rangeAt=t;
    writeHistory(t,{headline:(japanese?'実況2　':'Range　')+line,analysis:''},'distance');
  }
@@ -2914,24 +2958,13 @@ function readFeature(battle,launches){
    r.namedDelta=t;
  }
  if(close)call??=featureLine(close[0],close[1],t);
- const frame=t-(r.closeAt??-Infinity)<.6;
- const near=frame||battle.band===1&&(battle.distance!=null||t-(r.distanceRead?.at??-Infinity)<.9)||
-    battle.sides.some(s=>s.inMelee===true);
- if(near&&!rangeLive(battle)&&!r.near&&t-(r.closeCall??-Infinity)>5){
-   const words=battle.contact?['両者、密着です。','ここで密着しました。','密着する距離まで詰めました。']:
-     ['近接間合いに入りました！','ここで近接間合い！','近接間合い！','お互い近接間合いです。',
-     '近接間合いまで詰まりました！','ここは近接間合いです。','両者、近接間合い！','今、近接間合いに入っています。'];
-   call??=makeCall(t,scriptLines.pick(battle.contact?'contact-range':'melee-range',t,words),'','near');
-   r.closeCall=t;
- }
- r.near=near;
  return call;
 }
 function actionPriority(primary,feature){
  const r=roundInfo;
  if(r.hitInput!=null){
    if(t-r.hitInput<.8&&!primary&&!r.reaction&&!feature?.quickId&&!(lastCall?.quickId&&t-lastCall.t<1.6))
-     primary={...makeCall(t,scriptLines.pick('melee-hit',t,['近接間合いでヒットです。','この近接間合いで一撃が入りました。','近接間合い、ここでヒット。']),'','impact'),emotion:'close'};
+     primary={...makeCall(t,scriptLines.pick('melee-hit',t,['ヒットです。','一撃が入りました。','ここでヒット。']),'','impact'),emotion:'close'};
    delete r.hitInput;
  }
  if(primary?.kind==='last'){r.reaction=null;return primary}
@@ -2947,7 +2980,7 @@ function actionPriority(primary,feature){
  }
  const rx=r.reaction;
  if(rx){
-   if(feature&&feature.kind!=='near')rx.feature=feature;
+   if(feature)rx.feature=feature;
    if(!rx.feature&&!lastCall?.quickId&&lastCall?.kind==='special'&&t-lastCall.t<1.35)rx.feature=lastCall;
    if(primary?.kind==='impact'||primary?.kind==='change')rx.detail=primary;
    if(t-rx.at<1.65){
@@ -2964,17 +2997,16 @@ function actionPriority(primary,feature){
    return rx.feature||rx.detail||primary;
  }
  if(lastCall?.quickId&&t-lastCall.t<1.6&&feature?.kind!=='change'&&!['impact','change','edge','round'].includes(primary?.kind))return null;
- if(feature&&feature.kind!=='near'){
+ if(feature){
    if(primary?.kind==='impact'&&!primary.msg[0].includes(feature.msg[0]))feature.msg[1]=primary.msg[0];
    return feature;
  }
  if(lastCall?.kind==='special'&&t-lastCall.t<1.45&&primary?.kind==='impact')return null;
  if(lastCall&&['special','tech','change','recap','danger'].includes(lastCall.kind)&&t-lastCall.t<2.4&&
    !['impact','edge','change','round'].includes(primary?.kind))return null;
- if(feature&&(!primary||primary.kind==='shot')&&(lastCall?.kind!=='round'||t-lastCall.t>=3))return feature;
  return primary;
 }
-function commentaryFor(battle,cue){
+function commentaryFor(battle,cue,check){
  const r=roundInfo;
  const auto=$('autoTech').checked;
  if(!auto&&cue?.slice(2).some(mentionsMove))cue=null;
@@ -3077,17 +3109,16 @@ function commentaryFor(battle,cue){
  }
  primary=actionPriority(primary,feature);
  if(!cue&&!mark&&(!primary||['shot','play'].includes(primary.kind)))primary=dangerCall(battle)||primary;
- if(primary?.kind==='near'&&!primary.msg[1])primary.msg[1]=SituationLines.distance(battle,true);
  if(primary){
    lastCall=primary;
    if(primary.kind!=='clock')lastChange=t;
  }
- timeCheck(!!primary||!!mark||!!battle.end.final,battle);
+ if(check)timeCheck(!!primary||!!mark||!!battle.end.final,battle,check.seconds);
  const idlePlaying=lastCall?.idle&&t-lastCall.t<4;
  if(!cue&&!mark&&(!lastCall||idlePlaying||t-lastCall.t>=4)){
-   const note=!battle.end.final&&!idlePlaying&&!rangeLive(battle)?SituationLines.distance(battle):'';
+   const note=check&&!battle.end.final&&!idlePlaying&&!rangeLive(battle)?SituationLines.distance(battle):'';
    lastCall=battle.end.final?null:note?{kind:'range',t,msg:['',note]}:
-     quietCall(battle)??(idlePlaying?lastCall:idleTimeCall(battle));
+     quietCall(battle,check?.seconds)??(idlePlaying?lastCall:check?idleTimeCall(battle,check.seconds):null);
  }
  if(lastCall){
    r.idleSince=lastCall.t;
@@ -3333,7 +3364,7 @@ function gainText(battle,on,held,pins=[],tickets=[]){
  const current=new Map();
  for(const item of battle.items){
    const [raw,amount]=item;
-   if(raw==='体力差'||raw===fields.sec||raw==='機体相性'&&diagram||raw==='ステージ'&&battle.opening)continue;
+   if(raw==='距離補正'||raw==='体力差'||raw===fields.sec||raw==='機体相性'&&diagram||raw==='ステージ'&&battle.opening)continue;
    const name=raw.replace(/^(自機|相手)・/,'');
    const label=({
      '大玉が残っている':'大玉','複数の鬼火が残っている':'鬼火','🍈が残っている':'メロン',
@@ -3377,7 +3408,7 @@ function gainText(battle,on,held,pins=[],tickets=[]){
  }
  feed.rows=feed.rows.filter(row=>row.at<=t&&(row.ticket?current.has(row.id):row.pinned||t-row.at<defaultMoveDuration)&&!(row.key==='開幕'&&battle.openingDone));
  const sides=[0,1].map(i=>{
-   const rows=feed.rows.filter(row=>row.side===i);
+   const rows=feed.rows.filter(row=>row.side===i&&(row.key!=='距離'||current.get(row.id)?.value===row.value));
    const fixed=[];
    if(diagram?.known){
      const sign=i?-1:1;
@@ -3531,6 +3562,7 @@ function render(){
  // and this lead. A late hit, a seek or a new round can invalidate the result.
  const r=roundInfo;
  resolveDecision();
+ const check=checkBattleSecond(seconds);
  // Only the frame reader can confirm an automatic timeout. Rendering a
  // cached zero must never manufacture a win, even without a prior score.
  const waitingForEnd=seconds===0&&($('autoTime').checked||document.activeElement===$('sec'));
@@ -3578,7 +3610,7 @@ function render(){
  }
  Playback.track(result,fresh);
  const {reason}=result,score=awaitingCard?0:result.score,on=$('meter').checked&&!awaitingCard&&!endedVideo;
- const call=endedVideo||LiveSubtitles.active||awaitingCard?null:viewpoint(commentaryFor(result,cue));
+ const call=endedVideo||LiveSubtitles.active||awaitingCard?null:viewpoint(commentaryFor(result,cue,check));
  const pair=splitCommentary(call);
  const [headline,analysis]=val('language')==='en'?EnglishCast.lines(call,result,pair):pair.map(SituationLines.display);
  setIfChanged($('swap'),'disabled',!val('me')&&!val('foe'));
@@ -3635,7 +3667,7 @@ function render(){
    writeHistory(call.t,$('voice').checked?lines:out,call.kind);
    speak(lines,call);
  }
- distanceCast(result);
+ if(check)distanceCast(result);
 }
 for(const id of ['meter','commentary','insight','guide']){
  if(localStorage.getItem('show-'+id)==='false')$(id).checked=false;
@@ -4014,12 +4046,11 @@ function readDisplay(image,local=false){
  const left=views.reduce((a,b)=>a.x+a.w/2<=b.x+b.w/2?a:b);
  const v=combineViews(views.map(r=>viewFrame(image,r,local,views.length>1,r===left)));
  if(testing)window.debugFrame=[views.length,v.raw,v.seconds];
- const previous=roundInfo,oldBand=previous.distanceBand,oldContact=previous.distanceContact;
+ const previous=roundInfo;
  const card=detect(v.data,v.hud,v.card,v.ready,v);
  // Paint the new round on its first READY capture, without waiting for the
  // next player poll. A held READY must never clear the round twice.
- if(roundInfo!==previous&&roundInfo.awaitingStart||!local&&SpeechOutput.rangeEnabled()&&
-    (oldBand!==roundInfo.distanceBand||oldContact!==roundInfo.distanceContact))render();
+ if(roundInfo!==previous&&roundInfo.awaitingStart)render();
  return card;
 }
 bridge?.addEventListener('message',async e=>{

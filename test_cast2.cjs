@@ -83,14 +83,52 @@ const shared=fs.readFileSync('templates/共通実況.csv','utf8').trim().split(/
    ok(mainQueue.length===1&&mainQueue[0].text.includes('実況を続け')&&initial===stops,'main remains speaking');
    ok(cues.length===1&&cues[0].text.includes('近距離')&&cues[0].id===2,'one immediate distance cue '+JSON.stringify(cues));
    ok(rangeKind(evaluate(0,60))==='苦手','tied life range disadvantage');
-   t+=1;$('dist').value='210';render();
+   // Repeated renders within a second do not re-run recognition or announce.
+   t+=.5;$('dist').value='330';render();render();ok(cues.length===1,'sub-second');
+   t+=.5;render();ok(cues.length===1,'too soon to speak another range');
+   t+=2;$('dist').value='210';render();
    ok(cues.length===2&&cues[1].text.includes('中距離')&&rangeKind(evaluate(0,60))==='得意','mid range');
-   $('dist').value='';r.distanceBand=4;r.distanceRead={at:t-3,band:4};render();
-   ok(cues.length===2,'no stale reading');
-   r.distanceRead.at=t;render();ok(cues.length===3,'fresh reading');
+   $('dist').value='';
+   const original=Vision.readDistance;
+   let reads=0;
+   Vision.readDistance=(data,hint)=>{reads++;hint.color=data.color;return data.d};
+   const feed=(d,color)=>{t+=.25;collectBattleFrame({d,color});render()};
+   const second=(d,color)=>{for(let i=0;i<4;i++)feed(d,color)};
+   second(null);second(320);ok(cues.length===2,'unknown or suppressed');
+   second(null);second(320);ok(cues.length===2,'lost and recovered is not a change');
+   second(230);second(330);ok(cues.length===3&&cues.at(-1).text.includes('遠距離'),'fresh reading');
    $('rangeCast').click();ok(cues.at(-1)===null&&stops===initial,'only range audio muted');
-   t+=1;$('dist').value='110';render();ok(cues.length===4,'individual off');
-   $('rangeCast').click();t+=1;$('dist').value='95';render();ok(cues.at(-1)?.text.includes('近接間合い'),'enabled');
+   second(95);ok(cues.length===4&&!frames.at(-1).headline.includes('近接間合い'),'no main fallback');
+   second(110);$('rangeCast').click();second(95);
+   ok(cues.at(-1)?.text.includes('近接間合い'),'enabled');
+   const countNear=cues.length;
+   second(120);second(95);second(null,'blue');second(null,'red');
+   ok(cues.length===countNear&&!frames.at(-1).headline.includes('近接間合い'),'boundary chatter');
+   const before=reads;
+   for(let i=0;i<12;i++)second(95);
+   ok(cues.length===countNear&&reads-before===12,'one read per stable second, no periodic repetition');
+   second(205);second(205);second(205);second(95);
+   ok(cues.length===countNear+2&&cues.at(-1).text.includes('近接間合い'),'later genuine re-entry');
+   // The white label is a live observation. It can disappear while the
+   // scoring input and the other fixed rows remain unchanged.
+   $('foe').value='ライデン';
+   life=[70,80];seen=Date.now();barTime=t;
+   second(95);
+   const beforeLoss=frames.at(-1);
+   ok(beforeLoss.gains.join().includes('近接間合い'),'confirmed melee gain');
+   second(null);
+   const lost=frames.at(-1);
+   ok(!lost.gains.join().includes('近接間合い')&&lost.gains.join().includes('機体相性')&&
+      beforeLoss.value===lost.value&&cues.length===countNear+2,'remove only the unreadable text');
+   second(95);
+   ok(frames.at(-1).gains.join().includes('近接間合い')&&cues.length===countNear+2,'silent recovery');
+   const outside=reads;
+   for(const flag of ['awaitingStart','done','pendingEnd','replay','finish']){
+     r[flag]=true;collectBattleFrame({d:120});t++;ok(!checkBattleSecond(34),flag+' idle');delete r[flag];
+   }
+   playing=false;second(115);playing=true;
+   ok(reads===outside&&cues.length===countNear+2,'no reads or calls outside active play');
+   Vision.readDistance=original;
    $('voice').click();ok(cues.at(-1)===null&&stops>initial,'master mute');
    const count=cues.length;t+=1;$('dist').value='330';render();ok(cues.length===count,'no leaked audio');
    $('voice').click();t+=1;finishRound('me','ko');render();ok(frames.at(-1).final,'victory');
@@ -100,6 +138,29 @@ const shared=fs.readFileSync('templates/共通実況.csv','utf8').trim().split(/
    t+=.2;readRoundReady(true,null,80);render();ok(gainEpoch===prior+1,'single reset');
    t+=.2;readRoundReady(false,[100,100],80);t+=1.99;render();ok(!evaluate(0,80).openingDone,'hold 2 s');
    t+=.02;render();ok(evaluate(0,80).openingDone,'opening bonus expired');
+   // A timer crossing is announced from the same check, never an old
+   // cached value or the milestone already passed by the actual clock.
+   beginRound(1,'unknown',t,[67,63],63);
+   Object.assign(roundInfo,{introduced:true,active:true,timerMoved:true});
+   $('autoTime').checked=true; $('dist').value='';camera.told=abbreviated(machine('me'));
+   const tick=(n,step=1)=>{
+     t+=step;seen=Date.now();barTime=t;
+     if(n!=null){autoSec=n;autoAt=Date.now();clockTime=t}
+     render();
+   };
+   tick(61);
+   tick(60,.25);tick(60,.25);ok(!clockCalls.size,'do not speak between checks');
+   tick(59,.5);ok(lastCall?.seconds===59&&clockCalls.has(60),'actual second on crossing');
+   const firstClock=lastCall;
+   tick(59,.25);ok(lastCall===firstClock,'no double clock');
+   tick(null,9.75);ok(!lastCall&&prevTime==null,'no stale idle clock');
+   tick(50,.75);collectBattleFrame(null,false);tick(null,.25);ok(!lastCall,'unreadable recent frame');
+   collectBattleFrame({},true);tick(49);ok(lastCall?.seconds===49&&lastCall.idle,'fresh idle clock');
+   delete roundInfo.battleHudAt;
+   tick(31,18);tick(null);tick(29);
+   ok(!clockCalls.has(30)&&lastCall?.seconds!==30,'do not guess a missing second');
+   $('timeMode').value='death';tick(28,10);ok(lastCall?.kind!=='clock','no countdown for death match');
+   $('timeMode').value='auto';
    let events;
    window.YT={Player:class{constructor(id,opts){events=opts.events} playVideo(){} loadVideoById(id){window.loaded=id}getCurrentTime(){return t}getDuration(){return 90}}};
    const A='11111111111',B='22222222222',C='33333333333';

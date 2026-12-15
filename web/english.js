@@ -34,7 +34,7 @@ const EnglishCast=(()=>{
    51:['Another set of rings.','They clear the obstacle, but Temjin is already moving left.'],
    56:['Temjin takes the high ground.','The camera tilts up to follow.'],
    61:['Temjin flies overhead.','Can Bal cover the landing?'],
-   66:['In melee range.','Who can move first after this exchange?'],
+   66:['Who will win this exchange?','Who can move first after this exchange?'],
    71:['Back behind cover.','Temjin pulls away. Bal looks around the right of the box.'],
    76:['More rings.','The left bit keeps firing from above.'],
    81:['Temjin fires the Cutter.','A wide blade of light sweeps across the screen.'],
@@ -125,7 +125,6 @@ const EnglishCast=(()=>{
      case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),a+' versus '+b].filter(Boolean).join('. ')+'.',original[1]?intro():''];
      case 'round':return [prefix+'Round '+n+'. '+pick('What’s the opening move?','How will they start?','Who will act first?'), original[1]?(n===1?intro():outlook()):''];
      case 'clock':return [c.seconds+' '+(c.seconds===1?'second':'seconds')+' left.',original[1]?leader+' What can the other side do with the time left?':''];
-     case 'near':return [battle?.contact?'They’re at point-blank range.':'They’re in melee range.',''];
      case 'last':return ['The last attempt misses.','There’s no time for another one.'];
      case 'danger':return [pick('Neither side can afford a hit.','Both are down to a sliver.','One hit could decide it.'),'Even a glancing hit could be enough.'];
      case 'replay':return ['Who takes round '+n+'?',''];
@@ -148,7 +147,7 @@ const EnglishCast=(()=>{
      case 'change':return [/黄色/.test(c.msg[0])?'Fei-Yen is glowing yellow.':/パージ/.test(c.msg[0])&&!/可能性/.test(c.msg[0])?'Raiden sheds the armor.':'A sudden drop in health.','Watch for a change of pace.'];
      case 'impact':{
        if(c.emotion==='trade')return ['Both sides take a hit.',outlook()];
-       if(c.emotion==='close')return ['A hit at melee range.',''];
+       if(c.emotion==='close')return ['A hit!',''];
        if(c.impact){
          const {i,type,loss,damage=loss,gap:before}=c.impact,who=cap(side(1-i));
          const line=before>0&&before<loss?' takes the lead.':before===loss?' draws level.':before>0?' cuts the gap.':
@@ -162,7 +161,7 @@ const EnglishCast=(()=>{
    const shooter=c.shooter===1?b:'Our pilot';
    const spread=c.spread||/ばらま|バラま|弾幕|弾をま/.test(c.msg[0]);
    const action=spread?shooter+' '+pick('spreads more shots.','thickens the barrage.','fills the space with shots.'):
-      labels.length?shooter+' uses '+labels.join(' and ')+'.':battle.band===1?'They’re in melee range.':battle.band===4?'They’re at long range.':leader||'Watch the spacing.';
+      labels.length?shooter+' uses '+labels.join(' and ')+'.':leader||'Watch the next move.';
    return original[0]?[prefix+action,original[1]?outlook():'']:['',action+' '+outlook()];
  }
  function lines(c,battle,original){

@@ -148,7 +148,7 @@ const root=path.resolve(process.argv[2]||'web');
    segments=[{from:t,to:t+1,foe:{hitBy:'大玉',situation:'大玉が当たりました。'}}];render();
    ok(!/大玉/.test(all()+heard.join('')),'no stored hit name');
    resetPair();$('dist').value=99;sampleBars([80,80]);
-   ok(headline().includes('近接間合い')&&!latest.analysis&&!heard.join('').includes('旋回'),'range only');
+   ok(!all().includes('近接間合い')&&!/旋回|近接間合い/.test(heard.join('')),'no overlapping range commentary');
    const recaps=(duration,dist,gap=false)=>{
      resetPair();$('dist').value=dist;sampleBars([90,90]);
      const start=t+.25;

@@ -59,7 +59,7 @@ const root=path.resolve(process.argv[2]||'web');
    vid='cFqGB3krb9U';playing=true;$('voice').checked=true;$('guide').checked=false;
    const out=()=>results.at(-1);
    function step(at,hp,clockValue){
-     t=at;autoSec=clockValue;autoAt=Date.now();
+     t=at;autoSec=clockValue;autoAt=Date.now();clockTime=t;
      observe(hp);observe(hp);followRounds(hp,clockValue);prior=clockValue;render();
      return out().headline+' '+out().analysis;
    }
