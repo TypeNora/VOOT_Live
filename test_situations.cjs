@@ -81,9 +81,10 @@ const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'');
    entries('言い換え').push({line:666,values:['テスト','注目です','見どころです','みどころです']});
    await deliver({data});
    ok(SituationLines.display('注目です。')==='見どころです。'&&SituationLines.pronounce('見どころです。')==='みどころです。','edited speech');
-   ok(introduce(10,1,'unknown',evaluate(0,80)).msg[1]==='水中での開幕です。','opening');
-   ok(introduce(20,2,'unknown',evaluate(0,80)).msg[1]==='どう仕掛けるか。','next round');
-   $('stage').value='AIRPORT';ok(introduce(30,3,'unknown',evaluate(0,80)).msg[1]==='バルの開幕です。','fallback');
+   ok(introduce(10,1,'unknown',evaluate(0,80)).msg[1].endsWith('水中での開幕です。'),'opening');
+   ok(!/水中での開幕|どう仕掛けるか|機体相性/.test(introduce(20,2,'unknown',evaluate(0,80)).msg[1]),'no repeat on round two');
+   $('stage').value='AIRPORT';ok(!introduce(30,3,'unknown',evaluate(0,80)).msg[1].includes('バルの開幕'),'no repeat on round three');
+   ok(introduce(40,1,'unknown',evaluate(0,80)).msg[1].endsWith('バルの開幕です。'),'next match fallback');
    for(const [dist,tag] of [[99,'近接'],[199,'近'],[200,'中'],[300,'遠']]){
      t+=10;$('dist').value=dist;sample();
      const b=evaluate(0,55);

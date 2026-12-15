@@ -12,6 +12,7 @@ aside label input[type=checkbox]{display:inline}#status{font-size:12px}#panel .l
 #soundOptions .speechGrid{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:7px 10px}
 #soundOptions .speechGrid label,#soundOptions .speechGrid select{min-width:0;margin:0}#soundOptions select{width:100%;padding-inline:6px}
 #testSpeech{color:var(--accent)}
+#rangeVoiceStatus{grid-column:1/-1;line-height:1.55}
 #soundOptions .volumeRow{display:flex;align-items:center;gap:10px;min-width:0}
 #voiceVolume{flex:1;min-width:0;width:100%;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
 #volumePercent{width:4ch;text-align:right;color:var(--accent);font-variant-numeric:tabular-nums}
@@ -125,8 +126,9 @@ aside{scroll-padding-top:50px}
 #commentaryDialog :is(button,input,select){font-size:13px}
 #commentaryTitle{font-size:18px}
 #commentaryDialog button{padding:6px 12px}
+.scriptTools{flex-wrap:wrap}
 .scriptTools,.scriptKinds,.scriptFoot{display:flex;align-items:center;gap:8px}
-.scriptKinds{padding:3px;gap:2px;background:#08121c;border-radius:8px}
+.scriptKinds{flex-wrap:wrap;padding:3px;gap:2px;background:#08121c;border-radius:8px}
 .scriptKinds button{background:transparent;border-color:transparent;color:#b3c5d9}
 .scriptKinds button[aria-pressed=true]{background:#193b42;border-color:#377477;color:var(--accent)}
 #commentaryDialog :is(input,select,textarea,button):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -390,6 +392,8 @@ aside{scroll-padding-top:50px}
 #controls label{font-weight:600;color:#d2e0ec}
 #controls input{margin:0 3px 0 0}
 #toLive i{display:inline-block;border-radius:100%;width:7px;height:7px;background:#fe6266;margin-right:4px;vertical-align:.12em}
+#nextVideo{color:var(--accent);border-color:#387572}
+#screen.videoEnded:not(.placing)>:not(#player,#cropLayer){visibility:hidden;pointer-events:none}
 #toLive:disabled i{background:#a5b7c9}
 #toLive:enabled{border-color:#a64c55;background:#301d29}
 #status{overflow:hidden;text-overflow:ellipsis;min-width:0;font-variant-numeric:tabular-nums}
@@ -423,6 +427,24 @@ aside{scroll-padding-top:50px}
  #controlBar,#playbackTools,#controls{gap:2px}
 }
 @container (max-width:710px){#controlBar .meterSuffix{display:none}}
+#roundTools{display:flex;align-items:stretch}
+#controlBar #roundTools button{border-radius:0}
+#controlBar #roundTools button:first-child{border-radius:7px 0 0 7px}
+#controlBar #roundTools button:last-child{border-radius:0 7px 7px 0}
+#controlBar #roundTools button+button{margin-left:-1px;padding-inline:0;min-width:2.45em;font-variant-numeric:tabular-nums}
+#roundTools [aria-current=true]{background:#183e45;color:var(--accent);border-color:#367a80;z-index:1}
+#roundTools button:is(:hover,:focus-visible){position:relative;z-index:2}
+@container (max-width:1140px){
+ #controlBar #roundTools button+button{min-width:2em}
+}
+@container (max-width:930px){
+ #controlBar #roundTools button+button{min-width:1.8em}
+ #roundTools button+button span{display:none}
+}
+@container (max-width:790px){
+ #controlBar #toRound .short{display:none}
+ #controlBar #toRound{min-width:1.9em}
+}
 #playbackNote:not([hidden]){padding:6px 0;font-size:13px;color:#ffd59e}
 #cropLayer{position:absolute;inset:0;overflow:hidden;z-index:8;cursor:crosshair;touch-action:none;outline:2px dashed var(--accent);outline-offset:-3px}
 #cropBox{position:absolute;pointer-events:none;outline:2px solid var(--accent);box-shadow:0 0 0 200vmax #020713aa}

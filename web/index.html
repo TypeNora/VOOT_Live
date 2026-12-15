@@ -5,8 +5,14 @@
 <div id="cropLayer" tabindex="0" hidden aria-label="対戦画面の左上から右下までドラッグ。Escで取り消し"><div id="cropBox" class="selectedRegion" data-side="0" data-label="1P" hidden></div><div id="cropBox2" class="selectedRegion" data-side="1" data-label="2P" hidden></div></div><div id="empty"><em>◢</em><h1>対戦を実況する</h1>YouTube の URL を貼り付けるか、ウィンドウを選択してください。<p>オラタン 5.66　／　16:9、4:3、左右分割に対応</p></div><div id="gainMe" class="gains" aria-label="自機の加点"></div><div id="gainFoe" class="gains" aria-label="相手の加点"></div><div class="captionBounds" id="captionBounds"><div id="cast" hidden tabindex="0" title="ドラッグで移動。矢印キーで微調整" aria-label="実況と解説の字幕" aria-live="polite" aria-atomic="true"><div id="captionSample" hidden>字幕をドラッグして移動</div><h2 id="headline"></h2><div id="detail"></div><div id="analysis"></div></div></div></div>
 <div id="toolSpace"><div id="controlBar">
 <div id="playbackTools">
-<button id="toRound" title="今のラウンドの開幕へ戻る" aria-label="ラウンド開始" disabled>↶ <span class="long">ラウンド開始</span><span class="short">開幕</span></button>
+<div id="roundTools" role="group" aria-label="ラウンドの先頭へ移動">
+<button id="toRound" title="今のラウンドの開幕へ戻る" aria-label="ラウンド開始" disabled>↶<span class="long"> ラウンド開始</span><span class="short"> 開幕</span></button>
+<button id="toRound1" type="button" aria-label="第1ラウンドの先頭へ" disabled>1<span>R</span></button>
+<button id="toRound2" type="button" aria-label="第2ラウンドの先頭へ" disabled>2<span>R</span></button>
+<button id="toRound3" type="button" aria-label="第3ラウンドの先頭へ" disabled>3<span>R</span></button>
+</div>
 <button id="toSwing" title="直近の評価急変の3秒前へ戻る" aria-label="急変の3秒前" disabled>↶ <span class="long">急変の3秒前</span><span class="short">急変前</span></button>
+<button id="nextVideo" type="button" hidden>次の動画</button>
 <button id="toLive" title="ライブの最新位置へ戻る" aria-label="ライブに戻る" disabled><i></i><span class="long">ライブに戻る</span><span class="short">ライブ</span></button>
 </div>
 <span id="status">待機中</span>
@@ -115,8 +121,11 @@
 </select>
 <label for="speaker">実況の声</label><select id="speaker"></select>
 <label for="analyst">解説の声</label><select id="analyst"></select>
+<label title="距離の実況を別の声で同時に読み上げます"><input type="checkbox" id="rangeCast" checked> 実況2</label>
+<select id="rangeSpeaker" disabled aria-label="実況2の声（距離）"></select>
+<small id="rangeVoiceStatus" role="status">距離の実況に使えるWindows音声を確認中です。</small>
 <label for="voiceVolume">読み上げ音量</label>
-<div class="volumeRow" title="実況と解説の音量です。Windows 音声は次のセリフから変わります。">
+<div class="volumeRow" title="実況・実況2・解説の共通音量です。Windows 音声は次のセリフから変わります。">
 <input type="range" id="voiceVolume" min="0" max="100" step="1" value="100">
 <output id="volumePercent" for="voiceVolume">100%</output>
 </div></div>
@@ -135,7 +144,7 @@
 </div>
 <div role="tabpanel" id="csvSettings" aria-labelledby="csvTab" hidden>
 <section id="commentaryOptions"><h3>状況説明</h3>
-<p>開幕は機体とステージごと、距離別の解説は全ステージ共通で設定します。字幕と読み方も変更できます。</p>
+<p>開幕・機体の組み合わせ・距離・共通実況と読み方を編集できます。字幕と読み方も変更できます。</p>
 <button type="button" id="editCommentary" aria-haspopup="dialog" disabled>状況説明を編集</button>
 <div class="line"><button id="openCommentary" type="button" title="状況説明のCSVフォルダーを開く">フォルダーを開く</button><button id="refreshCommentary" type="button" title="状況説明を再読み込み">再読み込み</button></div>
 <small id="commentaryStatus" role="status">標準の状況説明を使用中</small></section>
@@ -173,7 +182,9 @@
 <div class="scriptTools">
 <div class="scriptKinds" role="group" aria-label="編集する内容">
 <button type="button" data-script-kind="opening" aria-pressed="true">開幕</button>
+<button type="button" data-script-kind="matchup" aria-pressed="false">組み合わせ別</button>
 <button type="button" data-script-kind="distance" aria-pressed="false">距離別</button>
+<button type="button" data-script-kind="common" aria-pressed="false">共通実況</button>
 <button type="button" data-script-kind="phrases" aria-pressed="false">言い換え・読み方</button>
 </div>
 <label for="scriptScope" id="scriptScopeLabel">自機</label><select id="scriptScope"></select>

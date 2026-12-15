@@ -80,7 +80,12 @@ static class MoveSource
             }
             foreach (string name in Pilots)
                 Add(name, "ステージ,開幕", StageTemplate.StageNames.Prepend("全ステージ").Select(s => s + ","));
+            Add("組み合わせ別", "自機,相手,相性の解説", Pilots.SelectMany(me => Pilots.Select(foe => $"{me},{foe},")));
             Add("距離別", "機体,近接間合い,近距離,中距離,遠距離", Pilots.Prepend("共通").Select(s => s + ",,,,"));
+            using var shared = typeof(MoveSource).Assembly.GetManifestResourceStream("VootLive.CommonLines.csv")
+                ?? throw new InvalidDataException("標準の共通実況を読み込めません。");
+            using var common = new StreamReader(shared, Encoding.UTF8);
+            Add("共通実況", common.ReadLine()!, common.ReadToEnd().Split(['\r','\n'], StringSplitOptions.RemoveEmptyEntries));
             using var seed = typeof(MoveSource).Assembly.GetManifestResourceStream("VootLive.Commentary.csv")
                 ?? throw new InvalidDataException("標準の状況説明を読み込めません。");
             using var lines = new StreamReader(seed, Encoding.UTF8);
@@ -172,7 +177,7 @@ static class MoveSource
         var pending = new Dictionary<string, (CsvTable table, string revision)>();
         try
         {
-            if (request.ValueKind != JsonValueKind.Array || request.GetArrayLength() is < 1 or > 17)
+            if (request.ValueKind != JsonValueKind.Array || request.GetArrayLength() is < 1 or > 19)
                 return Result(invalid);
             if ((File.GetAttributes(CommentaryFolder) & FileAttributes.ReparsePoint) != 0)
                 return Result("状況説明フォルダーのリンク先には保存できません。");
@@ -186,7 +191,7 @@ static class MoveSource
                     !part.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array ||
                     changes.GetArrayLength() is < 1 or > 3000) return Result(invalid);
                 string name = sheet.GetString()!;
-                if ((name != "距離別" && name != "言い換え" && !Pilots.Contains(name)) || pending.ContainsKey(name))
+                if ((name != "距離別" && name != "言い換え" && name != "組み合わせ別" && name != "共通実況" && !Pilots.Contains(name)) || pending.ContainsKey(name))
                     return Result(invalid);
                 string file = "状況説明/" + name + ".csv";
                 string path = Path.Combine(AppContext.BaseDirectory, file);
@@ -195,8 +200,8 @@ static class MoveSource
                 var table = ReadTable(file);
                 string expected = version.GetString()!;
                 if (Revision(table) != expected) return Result(file + conflict);
-                int first = name == "言い換え" ? 2 : 1;
-                int width = name switch { "距離別" => 5, "言い換え" => 4, _ => 2 };
+                int first = name is "言い換え" or "組み合わせ別" or "共通実況" ? 2 : 1;
+                int width = name switch { "組み合わせ別" or "共通実況" => 3, "距離別" => 5, "言い換え" => 4, _ => 2 };
                 if (table.header.Length != width) return Result(invalid);
                 var seen = new HashSet<(int, int)>();
                 foreach (var edit in changes.EnumerateArray())
@@ -207,7 +212,7 @@ static class MoveSource
                         edit[2].ValueKind != JsonValueKind.String || row < 0 || row >= table.rows.Count ||
                         column < first || column >= width || !seen.Add((row, column))) return Result(invalid);
                     string value = edit[2].GetString()!.Trim();
-                    if (value.Any(char.IsControl) || (first == 1 && value.Length > 0 &&
+                    if (value.Any(char.IsControl) || (name != "言い換え" && value.Length > 0 &&
                         value.Split(['｜', '|']).All(string.IsNullOrWhiteSpace))) return Result(invalid);
                     var data = table.rows[row];
                     var fields = data.values;

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 class Live : Form {
  readonly VoicePeak voicePeak=new();
+ readonly RangeSpeaker rangeSpeaker=new();
  readonly LiveTranslation translation=new();
  readonly WebView2 view=new(){Dock=DockStyle.Fill};
  readonly System.Windows.Forms.Timer timer=new(){Interval=280};
@@ -22,7 +23,7 @@ class Live : Form {
  Live(bool testing,string? url){
  initialUrl=url;
  test=testing;Text="VOOT LIVE   /   オラタン実況";Width=1340;Height=900;MinimumSize=new Size(940,670);Controls.Add(view);
- Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
+ Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();rangeSpeaker.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
  }
  async Task Serve(TcpClient client){
  using(client)try{
@@ -72,6 +73,20 @@ class Live : Form {
  }
  static bool IsApp(string address)=>Uri.TryCreate(address,UriKind.Absolute,out var uri)
    &&uri.GetLeftPart(UriPartial.Authority)==Origin&&uri.AbsolutePath is "/" or "/index.html";
+ // Never navigate the host or launch a browser from an embedded link.
+ // Only forward a validated video ID for a user click on a YouTube end card.
+ static string? VideoLink(string address){
+   if(!Uri.TryCreate(address,UriKind.Absolute,out var url)||url.Scheme!="https"||
+      !url.IsDefaultPort||url.UserInfo.Length!=0)return null;
+   var path=url.AbsolutePath;
+   string? id=null;
+   if(url.Host=="youtu.be")id=path[1..];
+   else if(url.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "www.youtube-nocookie.com"){
+     if(path=="/watch")id=System.Web.HttpUtility.ParseQueryString(url.Query)["v"];
+     else if(path.Split('/') is ["","shorts" or "live" or "embed",var code])id=code;
+   }
+   return id?.Length==11&&id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '_' or '-')?id:null;
+ }
  bool active,busy;
  int failedCaptures;
  async void Start(object? sender,EventArgs e){
@@ -81,9 +96,16 @@ class Live : Form {
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
- core.NavigationStarting+=(_,a)=>{a.Cancel=!IsApp(a.Uri);if(!a.Cancel)translation.Stop();};
- core.ProcessFailed+=(_,_)=>translation.Stop();
- core.NewWindowRequested+=(_,a)=>a.Handled=true;
+ void ForwardVideo(string url,bool clicked){
+   if(clicked&&VideoLink(url) is string nextVideo)core.PostWebMessageAsJson(JsonSerializer.Serialize(new{nextVideo}));
+ }
+ core.NavigationStarting+=(_,a)=>{
+   a.Cancel=!IsApp(a.Uri);
+   if(a.Cancel)ForwardVideo(a.Uri,a.IsUserInitiated);
+   else {rangeSpeaker.Stop();translation.Stop();}
+ };
+ core.ProcessFailed+=(_,_)=>{rangeSpeaker.Stop();translation.Stop();};
+ core.NewWindowRequested+=(_,a)=>{a.Handled=true;ForwardVideo(a.Uri,a.IsUserInitiated);};
  core.WebMessageReceived+=async (_,a)=>{
  try{
  if(!IsApp(a.Source))return;
@@ -91,6 +113,12 @@ class Live : Form {
  if(data.Length>524288)return;
  using var doc=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=12});
  if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+ if(doc.RootElement.TryGetProperty("rangeVoice",out var range)){
+   if(range.ValueKind==JsonValueKind.String&&range.GetString()=="list")core.PostWebMessageAsJson(rangeSpeaker.ListVoices());
+   else if(test||range.ValueKind==JsonValueKind.Null)rangeSpeaker.Stop();
+   else if(!rangeSpeaker.Play(range))core.PostWebMessageAsJson("{\"rangeVoiceError\":true}");
+   return;
+ }
  if(doc.RootElement.TryGetProperty("saveMatrix",out var matrix)){
    core.PostWebMessageAsJson(StageMatrix.Save(matrix));return;
  }

@@ -7,6 +7,8 @@
 !/VootLive.csproj
 !/Catalog.cs
 !/Program.cs
+!/RangeSpeaker.cs
+!/templates/共通実況.csv
 !/VoicePeak.cs
 !/StageMatrix.cs
 !/StageTemplate.cs
@@ -36,6 +38,7 @@
 !/match-data/cFqGB3krb9U.json
 !/match-data/iqNsamP2bkM.json
 !/test.cjs
+!/test_cast2.cjs
 !/test_broadcast.cjs
 !/test_endgame.cjs
 !/test_settings.cjs

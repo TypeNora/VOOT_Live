@@ -74,6 +74,29 @@ const EnglishCast=(()=>{
    const a=cap(side(0)),b=cap(side(1)),n=roundInfo.number||1;
    const far=farLeader();
    const wait=far==null?'':cap(side(far))+' can protect the lead at a distance.';
+   const matchup=()=>{
+     if(!battle?.opening?.known)return outlook();
+     const level=matchupDegree(battle.opening.match);
+     if(!level)return 'An even matchup.';
+     return Math.abs(level)===1?(level>0?a:b)+' has a slight edge.':level>0?'This matchup favors '+a+'.':'A tough matchup for '+a+'.';
+   };
+   const intro=()=>{
+     const trait=c.stageIntro&&stageTrait();
+     const venue=trait&&({
+       '広めで障害物が多い':'A large arena with plenty of cover.',
+       '狭めで障害物が多い':'A tight arena with plenty of obstacles.',
+       '縦に広い':'There is plenty of room lengthwise.',
+       '縦に広く障害物が少ない':'A long arena with little cover.',
+       '横に狭く障害物が多い':'A narrow stage with plenty of obstacles.',
+       '広め':'A spacious arena.', '狭め':'A tight arena.',
+       '障害物が少ない':'Very little cover here.', '障害物が多い':'Plenty of cover here.',
+       '水中':'Underwater, most machines jump lower.', '水中のバル':'Bal moves faster underwater.',
+       '池':'The ponds slow normal movement.',
+       '池で減速しない機体':trait.target==='両者'?'Neither machine slows down in the ponds.':
+         cap(side(['アジム','エンジェラン'].includes(val('me'))?0:1))+' keeps its speed in the ponds.'
+     })[trait.group];
+     return [c.pairIntro&&matchup(),venue].filter(Boolean).join(' ');
+   };
    const outlook=()=>wait||pick('How will they attack?','Watch the distance between them.','Who can find the next opening?');
    const gap=haveBars()?life[0]-life[1]:roundInfo.assessment?.diff;
    const leader=gap==null?'':gap===0?'They are level.':cap(side(Number(gap<0)))+' leads by '+Math.abs(Math.round(gap))+' points.';
@@ -99,8 +122,8 @@ const EnglishCast=(()=>{
    switch(c.kind){
      case 'guide': {const lines=chapters[c.t];if(lines)return original[0]?[...lines]:['',lines.join(' ')];break}
      case 'view':return [pov,''];
-     case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),a+' versus '+b].filter(Boolean).join('. ')+'.',original[1]?'Watch how they use the stage.':''];
-     case 'round':return [prefix+'Round '+n+'. '+pick('What’s the opening move?','How will they start?','Who will act first?'), original[1]?outlook():''];
+     case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),a+' versus '+b].filter(Boolean).join('. ')+'.',original[1]?intro():''];
+     case 'round':return [prefix+'Round '+n+'. '+pick('What’s the opening move?','How will they start?','Who will act first?'), original[1]?(n===1?intro():outlook()):''];
      case 'clock':return [c.seconds+' '+(c.seconds===1?'second':'seconds')+' left.',original[1]?leader+' What can the other side do with the time left?':''];
      case 'near':return [battle?.contact?'They’re at point-blank range.':'They’re in melee range.',''];
      case 'last':return ['The last attempt misses.','There’s no time for another one.'];

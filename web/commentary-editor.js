@@ -9,9 +9,9 @@ function setupCommentaryEditor(bridge,applyTables){
  const kinds=[...dialog.querySelectorAll('[data-script-kind]')];
  const save=get('saveCommentary'),undo=get('undoCommentary'),close=get('closeCommentary');
  const status=get('scriptStatus'),files=new Map(),draft=new Map();
- const names={opening:'開幕',distance:'距離別',phrases:'言い換え'};
+ const names={opening:'開幕',matchup:'組み合わせ別',common:'共通実況',distance:'距離別',phrases:'言い換え'};
  const bands=['近接間合い','近距離','中距離','遠距離'];
- const selections={opening:'',distance:bands[0],phrases:''};
+ const selections={opening:'',matchup:'',common:'機体相性',distance:bands[0],phrases:''};
  const nameOf=file=>file.replace(/^状況説明\//,'').replace(/\.csv$/,'');
  let kind='opening',busy=false;
  const sheetName=()=>kind==='opening'?scope.value:names[kind];
@@ -41,9 +41,9 @@ function setupCommentaryEditor(bridge,applyTables){
  function render(){
    const name=sheetName(),file=files.get(name);
    if(!file)return;
-   const words=kind==='phrases',opening=kind==='opening';
-   const columns=words?[2,3]:[opening?1:bands.indexOf(scope.value)+1];
-   const labels=words?['元の表現','変更後の字幕','読み方']:[opening?'ステージ':'機体',opening?'開幕の解説':scope.value+'の解説'];
+   const words=kind==='phrases',opening=kind==='opening',pair=kind==='matchup',common=kind==='common';
+   const columns=words?[2,3]:pair||common?[2]:[opening?1:bands.indexOf(scope.value)+1];
+   const labels=common?['項目','セリフ（1行に1候補）']:pair?['相手','機体相性の解説']:words?['元の表現','変更後の字幕','読み方']:[opening?'ステージ':'機体',opening?'開幕の解説':scope.value+'の解説'];
    const needle=search.value.trim().toLowerCase();
    const header=document.createElement('tr');
    for(const label of labels){
@@ -56,8 +56,8 @@ function setupCommentaryEditor(bridge,applyTables){
    let count=0;
    for(const [i,row] of file.rows.entries()){
      const [group,original]=row.values;
-     if(words&&scope.value&&scope.value!==group)continue;
-     const title=words?original:group;
+     if((words||pair||common)&&scope.value&&scope.value!==group)continue;
+     const title=words||pair||common?original:group;
      if(needle&&![group,title,...columns.map(c=>cell(i,c))].some(s=>s.toLowerCase().includes(needle)))continue;
      const tr=document.createElement('tr'),th=document.createElement('th');
      th.scope='row';
@@ -76,9 +76,9 @@ function setupCommentaryEditor(bridge,applyTables){
          input.value=value;
          input.placeholder=c===2?'元の表現を使用':'字幕どおりに読む';
        }else{
-         input.rows=2;
+         input.rows=common?4:2;
          input.value=value.replace(/[｜|]/g,'\n');
-         input.placeholder=i===fallback||fallback<0?'標準の解説を使用':(opening?'「全ステージ」を使用':'「共通」を使用');
+         input.placeholder=common?'標準のセリフを使用':pair?matchupLines(group,original)[0]:i===fallback||fallback<0?'標準の解説を使用':(opening?'「全ステージ」を使用':'「共通」を使用');
        }
        input.classList.toggle('changed',draft.get(name)?.has(key(i,c))||false);
        input.oninput=()=>update(input,i,c);
@@ -93,18 +93,18 @@ function setupCommentaryEditor(bridge,applyTables){
  }
  function selectKind(next){
    kind=next;
-   const words=kind==='phrases',opening=kind==='opening';
+   const words=kind==='phrases',opening=kind==='opening',pair=kind==='matchup',common=kind==='common';
    for(const b of kinds)b.setAttribute('aria-pressed',String(b.dataset.scriptKind===kind));
-   get('scriptScopeLabel').textContent=opening?'自機':words?'場面':'距離';
-   const choices=opening?[...files.keys()].filter(s=>s!==names.distance&&s!==names.phrases):
-     words?['',...new Set(files.get(names.phrases).rows.map(r=>r.values[0]).filter(Boolean))]:bands;
+   get('scriptScopeLabel').textContent=opening||pair?'自機':words||common?'場面':'距離';
+   const choices=opening||pair?[...files.keys()].filter(s=>machines.includes(s)):
+     common?[...new Set(files.get(names.common).rows.map(r=>r.values[0]))]:words?['',...new Set(files.get(names.phrases).rows.map(r=>r.values[0]).filter(Boolean))]:bands;
    scope.replaceChildren(...choices.map(s=>new Option(s||'すべての場面',s)));
    if(choices.includes(selections[kind]))scope.value=selections[kind];
    search.value='';
-   search.placeholder=opening?'ステージ名やセリフを検索':words?'表現や読み方を検索':'機体名やセリフを検索';
+   search.placeholder=common?'項目やセリフを検索':opening?'ステージ名やセリフを検索':words?'表現や読み方を検索':'機体名やセリフを検索';
    get('scriptHint').textContent=words?
      '変えたい欄だけ入力します。同じ表現を含むすべての日本語のセリフに反映されます。':
-     (opening?'ステージ別の設定を優先します。空欄なら「全ステージ」、その次に標準の解説を使います。':
+     (common?'【自機】【相手】【距離】【秒】【勝者】【何本目】【対象】は再生時に置き換わります。':pair?'自機を選び、相手ごとに入力します。空欄では機体相性表から自動で選びます。薄い文字はその一例です。':opening?'ステージ別の設定を優先します。空欄なら「全ステージ」、その次に標準の解説を使います。':
        '全ステージ共通です。機体の欄が空なら「共通」、その次に標準の解説を使います。')+
      '複数の候補は1行ずつ入力してください。';
    render();
@@ -113,7 +113,7 @@ function setupCommentaryEditor(bridge,applyTables){
  scope.onchange=()=>{selections[kind]=scope.value;render()};
  search.oninput=render;
  open.onclick=()=>{
-   selections.opening=get('me').value;
+   selections.opening=selections.matchup=get('me').value;
    selectKind('opening');report();dialog.showModal();
  };
  function discard(){
@@ -142,6 +142,7 @@ function setupCommentaryEditor(bridge,applyTables){
  function receive(tables){
    if(!applyTables(tables))return;
    files.clear();for(const data of tables)files.set(nameOf(data.file),data);
+   for(const b of kinds)if(['common','matchup'].includes(b.dataset.scriptKind))b.hidden=!files.has(names[b.dataset.scriptKind]);
    open.disabled=false;
  }
  function saved(updated,error){

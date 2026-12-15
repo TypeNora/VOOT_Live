@@ -1,13 +1,17 @@
 # PowerShell 7. Build only from the reviewed ZIP, never a live installation.
 param(
  [string]$SourceZip = "$PSScriptRoot\..\obj\dist\VOOT_Live_win-x64.zip",
- [string]$Version = '1.0.0',
+ [string]$Version,
  [switch]$TestBuild
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-if ($Version -notmatch '^\d+\.\d+\.\d+$') {throw 'Use major.minor.build'}
 $base=(Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
+if (!$Version) {
+ $project=[xml](Get-Content -LiteralPath "$base\VootLive.csproj" -Raw -Encoding utf8)
+ $Version=$project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') {throw 'Use major.minor.build'}
 $wix=Join-Path $base 'obj\msi-tools\wix.exe'
 $extension=Join-Path $base '.wix\extensions\WixToolset.UI.wixext\5.0.2\wixext5\WixToolset.UI.wixext.dll'
 if (!(Test-Path -LiteralPath $wix) -or !(Test-Path -LiteralPath $extension)){throw 'See installer/README.md for WiX 5.0.2 and WixToolset.UI.wixext.'}

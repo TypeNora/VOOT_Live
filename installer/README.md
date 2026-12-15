@@ -21,18 +21,25 @@ dotnet tool install wix --tool-path obj\msi-tools --version 5.0.2
 .\obj\msi-tools\wix.exe extension add WixToolset.UI.wixext/5.0.2
 ```
 
-確認済みの ZIP を使い、同じ内容の MSI を作ります。更新時にはバージョン番号を上げ、UpgradeCode は維持します。
+確認済みの ZIP を使い、同じ内容の MSI を作ります。バージョン番号は `VootLive.csproj` の `Version` を使います。更新時は ZIP を作る前にこの番号を上げ、UpgradeCode は維持します。
 
 ```powershell
-.\installer\Build-Installer.ps1 -Version 1.0.0
+.\installer\Build-Installer.ps1
 ```
 
-- 出力は `obj/msi/release-1.0.0/` の MSI と `.msi.sha256` です。
+- 出力は `obj/msi/release-1.1.0/` のように、バージョン別のフォルダーに入ります。MSI と `.msi.sha256` の両方を配布します。
 - インストール先は `%LOCALAPPDATA%\Programs\VOOT LIVE` です。ユーザー単位のインストールのため、全ユーザー向けの検査項目 ICE91 のみ除外しています。
 - `-TestBuild` を付けると検証専用の `VOOT LIVE InstallerCheck` を作れます。新規インストール、上位版への更新と削除を確認します。編集した4つのCSVとステージ相性表は残ります。
 - ZIP 版と MSI 版は未署名です。署名を付ける場合は、署名後の配布物で照合用の SHA-256 を作り直します。
 
-## 3. 同梱するライブラリの表記
+## 3. リリース履歴を残す
+
+1. 更新する版の説明と固定リンクを [README のリリース履歴](../README.md#リリース履歴) に追加します。以前の行は残します。
+2. 公開するコミットに `v1.1.0` のような新しいタグを付け、タグごとに GitHub Releases で新しいリリースを作成します。過去のタグと添付ファイルは変更しません。
+3. ZIP、MSI とそれぞれの `.sha256` を添付します。最新版のダウンロードリンクが引き続き使えるよう、ZIP の名前は `VOOT_Live_win-x64.zip` にします。
+4. 公開後は最新版と旧版の両方をダウンロードし、それぞれの SHA-256 と照合します。
+
+## 4. 同梱するライブラリの表記
 
 `THIRD-PARTY-NOTICES.txt` には NuGet パッケージ内の表記と、次のライセンス文を収録します。依存先の更新時には該当バージョンの表記を確認します。
 

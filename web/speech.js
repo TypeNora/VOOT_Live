@@ -43,8 +43,10 @@ const SpeechOutput=(()=>{
    voices=list.map(([id,name,owner])=>[id,name,owner||name]);
    choices(0,voices,localStorage.getItem(key(0)));
    chooseAnalyst(localStorage.getItem(key(1)));
+   if(!voices.length)updateRange();
  }
  function readyMessage(){
+   updateRange();
    if(analyst.disabled){
      notify(engine.value==='windows'?locale()+'音声が1人分のため、解説は字幕で表示します。':'解説には別の話者のWindows音声を使います。',true);
    }else notify('実況と解説を別の声で読み上げます。');
@@ -77,6 +79,60 @@ const SpeechOutput=(()=>{
    else if(player)player.volume=volume.valueAsNumber/100;
  };
  const enabled=()=>voice.checked&&!voice.disabled;
+ // SAPI is independent of the browser queue. Match both Windows catalogs
+ // by person's name, so "Haruka Desktop" and "Haruka" cannot be paired.
+ const range=el('rangeCast'),rangeSpeaker=el('rangeSpeaker'),rangeStatus=el('rangeVoiceStatus');
+ range.checked=localStorage.getItem('cast-range')!=='false';
+ let catalog=[],rangeActive=false;
+ const rangeKey=()=>english?'range-speaker-en':'range-speaker-ja';
+ const identity=name=>name.toLowerCase().replace(/^microsoft\s+/,'').split(/ (?:desktop|online|[-(])/)[0];
+ function stopRange(){
+   if(rangeActive)host?.postMessage({rangeVoice:null});
+   rangeActive=false;
+ }
+ function updateRange(list=catalog){
+   catalog=list;
+   const unavailable=new Set();
+   if(engine.value==='windows'){
+     for(const select of roles){
+       const name=voices.find(row=>row[0]===select.value)?.[1];
+       if(name)unavailable.add(identity(name));
+     }
+   }
+   const previous=rangeSpeaker.value;
+   rangeSpeaker.replaceChildren();
+   for(const {name,id,lang} of catalog){
+     const key=identity(name);
+     if(lang!==(english?'en':'ja')||unavailable.has(key))continue;
+     unavailable.add(key);
+     rangeSpeaker.add(new Option(name.replace(/^Microsoft /,'').split(' - ')[0],String(id)));
+   }
+   const saved=localStorage.getItem(rangeKey());
+   const selected=catalog.find(v=>v.name===saved);
+   if(selected&&Array.from(rangeSpeaker.options).some(o=>o.value===String(selected.id)))rangeSpeaker.value=String(selected.id);
+   if(!rangeSpeaker.length)rangeSpeaker.add(new Option('別の声がありません',''));
+   rangeSpeaker.disabled=!range.checked||!rangeSpeaker.value;
+   if(rangeSpeaker.disabled||rangeSpeaker.value!==previous)stopRange();
+   rangeStatus.textContent=!range.checked?'距離の同時読み上げはオフです。':rangeSpeaker.disabled?
+     '別のWindows音声が見つからないため、実況2を休止しています。':'距離が変わると、別のWindows音声ですぐに伝えます。';
+ }
+ const rangeEnabled=()=>!!host&&enabled()&&!previewing&&volume.valueAsNumber>0&&range.checked&&!rangeSpeaker.disabled&&!!rangeSpeaker.value;
+ function sayRange(text){
+   if(!text||!rangeEnabled())return false;
+   rangeActive=true;
+   host.postMessage({rangeVoice:{id:Number(rangeSpeaker.value),volume:volume.valueAsNumber,text}});
+   return true;
+ }
+ range.onchange=()=>{localStorage.setItem('cast-range',String(range.checked));updateRange()};
+ rangeSpeaker.onchange=()=>{
+   stopRange();
+   const voice=catalog.find(v=>String(v.id)===rangeSpeaker.value);
+   if(voice)localStorage.setItem(rangeKey(),voice.name);
+ };
+ function rangeError(){
+   rangeActive=false;
+   rangeStatus.textContent='実況2を再生できません。別の声を選んでください。';
+ }
  function current(token){
    if(token!==serial)return false;
    if(enabled()||previewing&&!voice.disabled)return true;
@@ -87,7 +143,8 @@ const SpeechOutput=(()=>{
    if(el('expressive').checked)return stop();
    if(newRound||queued?.priority===1)queued=null;
  }
- function stop(){
+ function stop(keepRange=false){
+   if(keepRange!==true)stopRange();
    busy=false;queued=null;previewing=false;
    serial++;
    if(active){active.abort();active=null}
@@ -162,7 +219,8 @@ const SpeechOutput=(()=>{
    const first=pick(0,available);
    const pair=[first,pick(1,available.filter(v=>person(v)!==person(first)))];
    // Never retry with the other role's voice, including external-engine failures.
-   const choices=available.filter(v=>!pair[1-i]||person(v)!==person(pair[1-i]));
+   const third=rangeEnabled()?catalog.find(v=>String(v.id)===rangeSpeaker.value):null;
+   const choices=available.filter(v=>(!pair[1-i]||person(v)!==person(pair[1-i]))&&(!third||identity(person(v))!==identity(third.name)));
    choices.sort((a,b)=>Number(b===pair[i])-Number(a===pair[i]));
    function attempt(){
      if(!current(token))return;
@@ -215,7 +273,7 @@ const SpeechOutput=(()=>{
      if(!queued||priority>=queued.priority)queued={headline,analysis,priority};
      return;
    }
-   stop();
+   stop(!preview);
    busy=true;previewing=preview;
    const token=++serial;
    function deliver(i){
@@ -285,5 +343,5 @@ const SpeechOutput=(()=>{
  el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。開幕の選択は？','解説です。最初の一手に注目です。',true);
  window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
  ready=refresh();
- return {say,stop,clearPending,reset,reply,setLanguage};
+ return {say,stop,clearPending,reset,reply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,stopRange};
 })();

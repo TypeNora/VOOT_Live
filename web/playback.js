@@ -156,9 +156,56 @@ const Playback=(()=>{
  layer.onpointercancel=endCrop;
  window.addEventListener('resize',()=>{generation++;if(!layer.hidden){drag=null;paint()}});
  function resetMarks(){
-   marks={id:vid,samples:[],recent:[]};session++;requestedSeek=null;clearTimeout(watch);
+   marks={id:vid,samples:[],recent:[],rounds:[]};session++;requestedSeek=null;clearTimeout(watch);
+ }
+ // Only known openings get numbered buttons. The clock-based estimate
+ // used when joining halfway through a round is for the current button only.
+ const roundButtons=[1,2,3].map(n=>el('toRound'+n));
+ function clearRounds(){
+   marks.rounds=[];delete marks.start;
+   delete marks.swing;delete marks.beforeSwing;
+   marks.samples=[];marks.recent=[];
+ }
+ function markRound(number,at,fromReady){
+   if(source||!vid||!Number.isFinite(at)||number<1||number>roundButtons.length)return;
+   if(marks.id!==vid)resetMarks();
+   const start=Math.max(0,at),old=marks.rounds[number];
+   // Replaying a known start must not erase the following rounds or shift
+   // the target to a later frame of the same READY.
+   const same=old&&Math.abs(old.start-start)<3;
+   if(same&&(old.fromReady||!fromReady))return;
+   if(number===1&&!same)clearRounds();
+   marks.rounds[number]={session,roundStart:true,number,start,fromReady};
+ }
+ function renumber(previous,number,start){
+   const pin=marks.rounds?.[previous];
+   if(pin&&pin.start===start&&previous!==number){
+     delete marks.rounds[previous];
+     markRound(number,start,pin.fromReady);
+   }
+ }
+ function jumpRound(number){
+   const pin=marks.rounds?.[number];
+   if(pin&&number<=roundLimit())seek(pin.start,pin);
+ }
+ roundButtons.forEach((button,i)=>button.onclick=()=>jumpRound(i+1));
+ function updateRoundButtons(enabled,r){
+   const limit=roundLimit();
+   for(let i=0;i<roundButtons.length;i++){
+     const button=roundButtons[i],n=i+1,pin=marks.rounds[n];
+     const current=r.started&&r.number===n&&!!pin&&n<=limit;
+     if(current!==button.hasAttribute('aria-current')){
+       if(current)button.setAttribute('aria-current','true');
+       else button.removeAttribute('aria-current');
+     }
+     setIfChanged(button,'disabled',!enabled||!pin||n>limit||Math.abs(t-pin.start)<=.1);
+     const label='第'+n+'ラウンド';
+     setIfChanged(button,'title',source?'ウィンドウ共有中は巻き戻せません':n>limit?'設定したラウンド数を超えています':
+       !pin?label+'の開幕をまだ検出していません':label+'の先頭へ　'+stamp(pin.start)+'（ライブは巻き戻し可能な範囲のみ）');
+   }
  }
  function newSource(){
+   setVideoEnded(false);
    cardReset=null;
    LiveSubtitles.stop();liveInfo={};
    SpeechOutput.stop();resetMarks();endCrop();selected=[null,null];ratios.forEach(s=>s.value='auto');updateRegions();note();
@@ -302,6 +349,7 @@ const Playback=(()=>{
    return frame;
  }
  function onSeek(){
+   setVideoEnded(false);
    LiveSubtitles.seek();SpeechOutput.stop();
    requestedSeek=null;marks.samples=[];marks.recent=[];
    if(marks.start>t+.5)delete marks.start;
@@ -313,6 +361,7 @@ const Playback=(()=>{
  function track(result,fresh){
    if(marks.id!==vid)resetMarks();
    const enabled=!!vid&&!source&&ready&&typeof player?.seekTo==='function';
+   updateRoundButtons(enabled,roundInfo);
    const latest=liveEnd(),jump=el('toLive');
    setIfChanged(jump,'disabled',!enabled||!latest);
    setIfChanged(jump,'title',!enabled||!latest?'YouTubeのライブ配信で使えます':'ライブの最新位置に戻ります');
@@ -349,10 +398,14 @@ const Playback=(()=>{
      setIfChanged(button,'title',source?'ウィンドウ共有中は巻き戻せません':target==null?hint+'をまだ検出していません':hint+'　'+stamp(target)+'（ライブは巻き戻し可能な範囲のみ）');
    }
  }
- el('toRound').onclick=()=>seek(marks.start);
+ el('toRound').onclick=()=>{
+   const pin=marks.rounds?.[roundInfo.number];
+   if(pin&&Math.abs(pin.start-marks.start)<3)jumpRound(roundInfo.number);
+   else seek(marks.start);
+ };
  el('toSwing').onclick=()=>seek(marks.swing-3,marks.beforeSwing);
  return {clearSamples(){marks.samples=[];marks.recent=[];requestedSeek=null;delete marks.swing;delete marks.beforeSwing},
-   bookmark,arrival,resetMarks,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
+   bookmark,arrival,resetMarks,clearRounds,markRound,renumber,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
    get dual(){return selected.every(Boolean)},
    get local(){return !!source},get editing(){return !layer.hidden},get revision(){return generation}};
 })();
