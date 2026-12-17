@@ -60,11 +60,11 @@ class Live : Form {
  file=file.Replace("%23","#");
  var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
  var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
- if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "obs-setup.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
  var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
  var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
  string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
- await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: microphone=(), camera=(), display-capture=(self)\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:50021; media-src 'self' blob:; img-src 'self' data: blob:\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"),ct);
+ await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: microphone=(), camera=(self), display-capture=(self)\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:50021; media-src 'self' blob:; img-src 'self' data: blob:\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"),ct);
  await stream.WriteAsync(bytes,ct);
  }catch(Exception){}
  }
@@ -96,15 +96,36 @@ class Live : Form {
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
+ var nativeInput=new NativeWindowInput(this,core,()=>!IsDisposed&&IsApp(core.Source));
+ // Windows 10 retains its existing browser window picker.
+ string nativeWindowFlag=OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)&&Windows.Graphics.Capture.GraphicsCaptureSession.IsSupported()?"true":"false";
+ await core.AddScriptToExecuteOnDocumentCreatedAsync("window.vootNativeWindowSupported="+nativeWindowFlag+";");
+ FormClosing+=(_,__)=>nativeInput.Dispose();
+ var obsLink=new ObsLink(core.Environment.UserDataFolder);
+ bool obsPermission=false,obsPrompt=false,obsLinkBusy=false;
+ Task SetObsPermission(bool allow)=>core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Camera,Origin,
+   allow?CoreWebView2PermissionState.Allow:CoreWebView2PermissionState.Default);
+ await SetObsPermission(false);
+ async void CloseObsPermission(object? sender,FormClosingEventArgs evt){
+   if(!obsPermission)return;
+   evt.Cancel=true;obsPermission=false;
+   try{await SetObsPermission(false);}catch{}
+   Close();
+ }
+ FormClosing+=CloseObsPermission;
+ void ReplyObs(bool allowed){
+   if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{obsPermit=allowed}));
+ }
+
  void ForwardVideo(string url,bool clicked){
    if(clicked&&VideoLink(url) is string nextVideo)core.PostWebMessageAsJson(JsonSerializer.Serialize(new{nextVideo}));
  }
  core.NavigationStarting+=(_,a)=>{
    a.Cancel=!IsApp(a.Uri);
    if(a.Cancel)ForwardVideo(a.Uri,a.IsUserInitiated);
-   else {rangeSpeaker.Stop();translation.Stop();}
+   else {nativeInput.Dispose();rangeSpeaker.Stop();translation.Stop();}
  };
- core.ProcessFailed+=(_,_)=>{rangeSpeaker.Stop();translation.Stop();};
+ core.ProcessFailed+=(_,_)=>{nativeInput.Dispose();rangeSpeaker.Stop();translation.Stop();};
  core.NewWindowRequested+=(_,a)=>{a.Handled=true;ForwardVideo(a.Uri,a.IsUserInitiated);};
  core.WebMessageReceived+=async (_,a)=>{
  try{
@@ -113,6 +134,49 @@ class Live : Form {
  if(data.Length>524288)return;
  using var doc=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=12});
  if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+ if(doc.RootElement.TryGetProperty("wgc",out var nativeCommand)){nativeInput.Message(doc.RootElement);return;}
+ if(doc.RootElement.TryGetProperty("obsLink",out var link)){
+   if(link.ValueKind!=JsonValueKind.String)return;
+   void ReplyLink(string? message=null,bool error=false){
+     if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new { obsLink=new {configured=obsLink.Configured,message,error} }));
+   }
+   if(link.GetString()=="status"){ReplyLink();return;}
+   if(link.GetString()!="configure"||obsLinkBusy||test)return;
+   obsLinkBusy=true;
+   try{ReplyLink(await obsLink.ConfigureAsync(this));}
+   catch(InvalidOperationException ex){ReplyLink(ex.Message,true);}
+   catch(Exception){ReplyLink("OBSに接続できません。OBSの起動、ポート、パスワードを確認してください。",true);}
+   finally{obsLinkBusy=false;}
+   return;
+ }
+ if(doc.RootElement.TryGetProperty("obsCamera",out var obsCamera)){
+   if(obsCamera.ValueKind==JsonValueKind.False){
+     if(obsPermission){obsPermission=false;await SetObsPermission(false);}
+     return;
+   }
+   var managed=obsCamera.ValueKind==JsonValueKind.String&&obsCamera.GetString()=="managed";
+   if((!managed&&obsCamera.ValueKind!=JsonValueKind.True)||obsPrompt||obsPermission)return;
+   if(test){ReplyObs(false);return;}
+   obsPrompt=true;
+   try{
+     if(managed){
+       try{await obsLink.StartAsync();}
+       catch(InvalidOperationException ex){
+         if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{obsError=ex.Message}));
+         return;
+       }catch(Exception){
+         if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{obsError="OBSに接続できません。OBSを開き、「OBS設定」の接続情報を確認してください。"}));
+         return;
+       }
+       if(IsDisposed||!IsApp(core.Source))return;
+       await SetObsPermission(true);obsPermission=true;ReplyObs(true);return;
+     }
+     var yes=MessageBox.Show(this,"OBS Virtual Camera から映像を取り込みますか？\nマイクや内蔵カメラは使いません。","VOOT LIVE：OBS仮想カメラ",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+     if(!yes||IsDisposed||!IsApp(core.Source)){ReplyObs(false);return;}
+     await SetObsPermission(true);obsPermission=true;ReplyObs(true);
+   }catch(Exception){ReplyObs(false);}finally{obsPrompt=false;}
+   return;
+ }
  if(doc.RootElement.TryGetProperty("rangeVoice",out var range)){
    if(range.ValueKind==JsonValueKind.String&&range.GetString()=="list")core.PostWebMessageAsJson(rangeSpeaker.ListVoices());
    else if(test||range.ValueKind==JsonValueKind.Null)rangeSpeaker.Stop();

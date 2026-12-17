@@ -4,7 +4,68 @@ const Playback=(()=>{
  const el=id=>document.getElementById(id);
  const video=el('localPreview'),layer=el('cropLayer');
  const localID='local-window';
- let source=null,picking=false,selected=[null,null],editingSide=0,drag=null,noticeTimer,watch;
+ const frameMeter=document.createElement('small');
+ frameMeter.id='windowFrameMeter';frameMeter.hidden=true;
+ frameMeter.title='評価ゲージの判定頻度ではなく、ブラウザーが映像表示に渡したコマ数の実測です。';
+ const windowTools=document.createElement('div');
+ windowTools.id='windowDiagnostics';windowTools.hidden=true;
+ const previewOnly=document.createElement('button');
+ previewOnly.type='button';previewOnly.id='windowPreviewOnly';
+ previewOnly.textContent='評価を一時停止';previewOnly.setAttribute('aria-pressed','false');
+ windowTools.append(frameMeter,previewOnly);
+ el('playbackNote').after(windowTools);
+ let evaluationPaused=false,analysisMs=[];
+ function pauseEvaluation(paused){
+   evaluationPaused=paused;analysisMs=[];
+   previewOnly.textContent=paused?'評価を再開':'評価を一時停止';
+   previewOnly.setAttribute('aria-pressed',String(paused));
+   document.body.classList.toggle('window-eval-paused',paused);
+ }
+ previewOnly.onclick=()=>{
+   if(!source)return;
+   pauseEvaluation(!evaluationPaused);
+   if(evaluationPaused){
+     SpeechOutput.stop();
+     note('映像のみ。窓共有はそのままで、評価・判定を一時停止しました。',0);
+   }else{
+     clearReading();reset();
+     note('評価を再開しました。現在の対戦状況から読み取り直します。');
+   }
+ };
+
+ let frameCallback=null,frameBase=null,windowSourceTrack=null,frameLastAt=0;
+ function stopFrameMeter(){
+   if(frameCallback!==null)video.cancelVideoFrameCallback?.(frameCallback);
+   frameCallback=null;frameBase=null;windowSourceTrack=null;frameLastAt=0;frameMeter.hidden=true;windowTools.hidden=true;frameMeter.textContent='';pauseEvaluation(false);
+ }
+ function updateFrameMeter(track,at,frames,drops){
+   const cfg=track.getSettings?.()||{},nominal=Number.isFinite(cfg.frameRate)?'（設定 '+Math.round(cfg.frameRate)+'）':'';
+   if(!frameBase||frames<frameBase.frames||at<frameBase.at){frameBase={at,frames,drops,input:wgcSession?.received};return}
+   if(at-frameBase.at<1800)return;
+   const fps=(frames-frameBase.frames)*1000/(at-frameBase.at);
+   const lost=Math.max(0,drops-frameBase.drops);
+   const res=video.videoWidth&&video.videoHeight?' ／ '+video.videoWidth+'×'+video.videoHeight:'';
+   const cost=analysisMs.length?' ／ 判定平均 '+(analysisMs.reduce((a,b)=>a+b,0)/analysisMs.length).toFixed(1)+' ms':'';
+   const ingress=sourceKind==='wgc'&&wgcSession&&Number.isFinite(frameBase.input)?' ／ 到着 '+((wgcSession.received-frameBase.input)*1000/(at-frameBase.at)).toFixed(1)+' fps':'';
+   frameMeter.textContent=frameSourceName()+'の表示：'+fps.toFixed(1)+' fps '+nominal+res+ingress+(lost?' ／ ドロップ '+lost+'コマ':'')+
+     (evaluationPaused?' ／ 映像のみ':' ／ 評価あり'+cost);
+   analysisMs=[];
+
+   frameBase={at,frames,drops,input:wgcSession?.received};
+ }
+ function startFrameMeter(track){
+   stopFrameMeter();windowSourceTrack=track;frameLastAt=performance.now();
+   windowTools.hidden=false;frameMeter.hidden=false;frameMeter.textContent=frameSourceName()+'の表示：計測中';
+   if(!video.requestVideoFrameCallback)return;
+   const tick=(at,meta)=>{
+     if(windowSourceTrack!==track)return;
+     frameLastAt=performance.now();updateFrameMeter(track,at,meta.presentedFrames,video.getVideoPlaybackQuality?.().droppedVideoFrames||0);
+     frameCallback=video.requestVideoFrameCallback(tick);
+   };
+   frameCallback=video.requestVideoFrameCallback(tick);
+ }
+
+ let source=null,picking=false,sourceKind='',obsPermissionWait=null,selected=[null,null],editingSide=0,drag=null,noticeTimer,watch;
  let marks={},generation=0,session=0,requestedSeek=null;
  const full=()=>({x:0,y:0,w:1,h:1});
  const clamp=n=>Math.min(1,Math.max(0,n));
@@ -19,6 +80,7 @@ const Playback=(()=>{
    if(on&&caption.moving)el('moveCaption').click();
    if(on)endCrop();
    document.body.classList.toggle('program',on);
+   updateProgramCrop();
    el('exitProgram').hidden=!on;
    (on?el('exitProgram'):el('programMode')).focus({preventScroll:true});
    generation++;
@@ -49,6 +111,22 @@ const Playback=(()=>{
    });
    return result.sort((a,b)=>Number(a.flip)-Number(b.flip));
  }
+ // The monitor uses the complete source. In OBS display, show only the
+ // selected single view while reading the same intrinsic video pixels.
+ let displayCropKey='',singleDisplay=false;
+ function updateProgramCrop(){
+   const c=source&&singleDisplay&&document.body.classList.contains('program')&&selected[0]&&!selected[1]?selected[0]:null;
+   const W=el('screen').clientWidth,H=el('screen').clientHeight,w=video.videoWidth,h=video.videoHeight;
+   const key=c&&W&&H&&w&&h?[W,H,w,h,c.x,c.y,c.w,c.h].join(':'):'';
+   if(key===displayCropKey)return;
+   displayCropKey=key;
+   if(!key){for(const prop of ['width','height','left','top','objectFit','clipPath'])video.style[prop]='';return}
+   const scale=Math.min(W/(w*c.w),H/(h*c.h)),vw=w*scale,vh=h*scale;
+   Object.assign(video.style,{width:vw+'px',height:vh+'px',left:((W-vw*c.w)/2-vw*c.x)+'px',top:((H-vh*c.h)/2-vh*c.y)+'px',objectFit:'fill',
+     clipPath:'inset('+[c.y,Math.max(0,1-c.x-c.w),Math.max(0,1-c.y-c.h),c.x].map(z=>(z*100)+'%').join(' ')+')'});
+ }
+ const cropObserver=new ResizeObserver(updateProgramCrop);cropObserver.observe(el('screen'));
+ video.addEventListener('resize',updateProgramCrop);
  const sampleRect=()=>sampleViews()[0];
  const selects=[el('selectRegion'),el('selectRegion2')],ratios=[el('cropAspect'),el('cropAspect2')];
  const erase=[el('clearRegion'),el('clearRegion2')],boxes=[el('cropBox'),el('cropBox2')];
@@ -86,12 +164,13 @@ const Playback=(()=>{
  }
  function applyRegion(rect,i,one=false){
    endCrop();
+   singleDisplay=one;
    if(one){
      selected=[rect,null];ratios.forEach(s=>s.value='auto');
    }else if(i==null)selected=[null,null];else selected[i]=rect;
-   updateRegions();
+   updateRegions();updateProgramCrop();
    changeRegion();
-   note(one?'1画面で判定します。画面比率は自動です。':selected.some(Boolean)?'選択した範囲で判定します。':'映像全体で判定します。');
+   note(one?'1画面で判定します。「OBS表示」ではこの範囲だけを表示します。':selected.some(Boolean)?'選択した範囲で判定します。':'映像全体で判定します。');
  }
  function fit(c,i,dx=0,dy=0){
    const b=bounds(),aspect=ratios[i].value;
@@ -211,11 +290,17 @@ const Playback=(()=>{
    SpeechOutput.stop();resetMarks();endCrop();selected=[null,null];ratios.forEach(s=>s.value='auto');updateRegions();note();
  }
  function release(){
-   if(!source)return;
-   const old=source;source=null;
+   if(!source){closeWgc();return}
+   // Stopping the generated track can synchronously notify ended.
+   const old=source,kind=sourceKind;source=null;sourceKind='';
+   if(kind==='obs')obsHost?.postMessage({obsCamera:false});
+   if(kind==='wgc')closeWgc();
+   stopFrameMeter();singleDisplay=false;updateProgramCrop();
    old.getTracks().forEach(track=>track.stop());
    video.pause();video.srcObject=null;video.hidden=true;
-   el('windowSource').textContent='ウィンドウ選択';el('windowSource').setAttribute('aria-pressed','false');
+   el('windowSource').textContent='共有画面取り込み';el('windowSource').setAttribute('aria-pressed','false');
+   obsButton.textContent='OBS仮想カメラ';obsButton.setAttribute('aria-pressed','false');
+   managedObsButton.textContent='OBS実況を開始';managedObsButton.setAttribute('aria-pressed','false');
    generation++;
  }
  function stop(){
@@ -223,50 +308,175 @@ const Playback=(()=>{
    release();vid='';playing=false;t=0;segments=[];newSource();clearReading();resetHistory();reset();
    el('empty').style.display='';el('status').textContent='待機中';note('ウィンドウの共有を停止しました。');
  }
- async function choose(){
-   if(source){stop();return}
-   if(picking)return;
-   if(!navigator.mediaDevices?.getDisplayMedia){note('ウィンドウの共有には画面共有対応のWebView2が必要です。');return}
-   let stream;
-   picking=true;el('windowSource').disabled=true;
+ const obsButton=el('obsCameraSource'),managedObsButton=el('obsGo'),obsHost=window.chrome?.webview;
+ obsButton.disabled=!obsHost||!navigator.mediaDevices?.getUserMedia;
+ obsButton.onclick=()=>choose('obs');
+ managedObsButton.onclick=()=>choose('obs',true);
+ let wgcSession=null,lastWgcGeneration=-1;
+ const wgcSupported=()=>!!obsHost&&typeof window.MediaStreamTrackGenerator==='function'&&typeof window.VideoFrame==='function';
+ const frameSourceName=()=>sourceKind==='obs'?'OBS直接映像':sourceKind==='wgc'?'Windows直接映像':'窓映像';
+ function releaseWgcBuffer(buffer){if(buffer)try{obsHost.releaseBuffer(buffer)}catch{}}
+ function closeWgc(send=true,message='Windows直接取り込みを停止しました。'){
+   const q=wgcSession;if(!q)return;
+   wgcSession=null;clearTimeout(q.timer);
+   if(send)try{obsHost.postMessage({wgc:'stop'})}catch{}
+   releaseWgcBuffer(q.buffer);q.buffer=null;
+   // A pending write can make the writer's ready promise reject on shutdown.
+   void q.writer.ready.catch(()=>{});
+   void q.writer.closed.catch(()=>{});
+   void q.writer.abort().catch(()=>{});
+   q.track.stop();q.reject(Error(message));
+ }
+ function failWgc(message,send=true){
+   const wasWgc=sourceKind==='wgc';
+   closeWgc(send,message);
+   if(wasWgc){if(sourceKind==='wgc')stop();note(message,0)}
+ }
+ function openWgc(){
+   const track=new MediaStreamTrackGenerator({kind:'video'}),writer=track.writable.getWriter();
+   void writer.closed.catch(()=>{});
+   return new Promise((resolve,reject)=>{
+     const q={track,writer,resolve,reject,buffer:null,generation:null,lastSeq:-1,received:0};
+     wgcSession=q;
+     q.timer=setTimeout(()=>failWgc('Windows直接取り込みを開始できませんでした。選択画面を閉じ、もう一度お試しください。'),45000);
+     try{obsHost.postMessage({wgc:'start'})}catch{closeWgc(false,'Windows直接取り込みの開始要求に失敗しました。')}
+   });
+ }
+ obsHost?.addEventListener('sharedbufferreceived',e=>{
+   const a=e.additionalData;if(a?.kind!=='vootWgc')return;
+   let buffer;
    try{
-     stream=await navigator.mediaDevices.getDisplayMedia({
-       video:{displaySurface:'window',frameRate:{ideal:30,max:60}},audio:false,
+     buffer=e.getBuffer();const q=wgcSession;
+     if(!q||!Number.isSafeInteger(a.generation)||a.generation<=lastWgcGeneration){releaseWgcBuffer(buffer);return}
+     if(q.buffer||![a.width,a.height,a.stride].every(Number.isSafeInteger)||a.width<1||a.height<1||a.width>4096||a.height>2160||a.stride!==a.width*4||buffer.byteLength!==a.stride*a.height){
+       releaseWgcBuffer(buffer);failWgc('Windows直接取り込みの映像形式に対応していません。');return;
+     }
+     lastWgcGeneration=q.generation=a.generation;q.buffer=buffer;q.width=a.width;q.height=a.height;q.stride=a.stride;
+     q.resolve(new MediaStream([q.track]));
+     setTimeout(()=>{
+       if(wgcSession!==q)return;
+       try{obsHost.postMessage({wgc:'ready',generation:q.generation})}catch{failWgc('Windows直接取り込みを開始できませんでした。')}
+     },0);
+   }catch{
+     if(buffer!==wgcSession?.buffer)releaseWgcBuffer(buffer);
+     failWgc('Windows直接取り込みの共有メモリを開けませんでした。');
+   }
+ });
+ obsHost?.addEventListener('message',e=>{
+   const a=e.data,q=wgcSession;if(!q||!a||typeof a!=='object')return;
+   if(a.wgc==='closed'||a.wgc==='error'){
+     if(a.generation!=null&&(q.generation!=null?a.generation!==q.generation:a.generation<=lastWgcGeneration))return;
+     failWgc(typeof a.message==='string'?a.message:'Windows直接取り込みを終了しました。',false);return;
+   }
+   if(a.wgc!=='frame'||!q.buffer||a.generation!==q.generation||!Number.isSafeInteger(a.seq)||a.seq<=q.lastSeq)return;
+   q.lastSeq=a.seq;q.received++;
+   let frame;
+   try{
+     // Backend presents opaque BGRA (alpha bytes set to 255).
+     // No transfer list: VideoFrame copies the bytes before producer reuse.
+     if(q.writer.desiredSize>0){
+       if(!Number.isSafeInteger(a.timestamp)||a.timestamp<0)throw Error('Invalid timestamp');
+       frame=new VideoFrame(q.buffer,{format:'BGRA',codedWidth:q.width,codedHeight:q.height,timestamp:a.timestamp,layout:[{offset:0,stride:q.stride}]});
+     }
+     obsHost.postMessage({wgc:'ack',generation:q.generation,seq:a.seq});
+     if(!frame)return;
+     const write=q.writer.write(frame);
+     void q.writer.ready.catch(()=>{});
+     void write.then(()=>frame.close(),()=>{
+       frame.close();
+       if(wgcSession===q)failWgc('Windows直接取り込みのフレームを表示できませんでした。');
+     }).catch(()=>{});
+     if(!q.started){q.started=true;clearTimeout(q.timer)}
+   }catch{frame?.close();failWgc('Windows直接取り込みのフレームを読み込めませんでした。')}
+ });
+ obsHost?.addEventListener('message',e=>{
+   if(typeof e.data?.obsError==='string'&&obsPermissionWait){obsPermissionWait(Error(e.data.obsError));return}
+   if(typeof e.data?.obsPermit==='boolean'&&obsPermissionWait)obsPermissionWait(e.data.obsPermit);
+ });
+ function requestObsPermission(managed){
+   return new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>done(false),45000);
+     function done(value){clearTimeout(timer);obsPermissionWait=null;value instanceof Error?reject(value):resolve(value)}
+     obsPermissionWait=done;
+     try{obsHost.postMessage({obsCamera:managed?'managed':true})}catch{done(false)}
+   });
+ }
+ const obsLabel=/^OBS Virtual Camera$/i;
+ async function openObs(managed){
+   if(!await requestObsPermission(managed))throw new DOMException('未承認','NotAllowedError');
+   let ds=[];
+   for(let attempt=0;attempt<(managed?8:1);attempt++){
+     ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&obsLabel.test(d.label));
+     if(ds.length||!managed)break;
+     await new Promise(r=>setTimeout(r,150));
+   }
+   if(ds.length!==1)throw Error('OBS Virtual Camera を1台だけ検出できません。OBSで「仮想カメラ開始」を確認してください。');
+   const s=await navigator.mediaDevices.getUserMedia({audio:false,
+     video:{deviceId:{exact:ds[0].deviceId},frameRate:{ideal:60,max:60},width:{ideal:1920},height:{ideal:1080}}
+   });
+   if(s.getVideoTracks().length!==1||!obsLabel.test(s.getVideoTracks()[0].label)||s.getAudioTracks().length){
+      s.getTracks().forEach(t=>t.stop());throw Error('OBS仮想カメラと確認できない映像は表示しません。');
+   }
+   return s;
+ }
+ async function choose(kind='window',managed=false){
+   if(picking)return;
+   if(source){const was=sourceKind;stop();if(!managed||was==='obs')return}
+   if(kind==='obs'&&(!obsHost||!navigator.mediaDevices?.getUserMedia)){note('OBS仮想カメラにはWindows試用版が必要です。');return}
+   if(kind==='wgc'&&!wgcSupported()){note('Windows直接取り込みには対応したWebView2が必要です。WebView2を更新するか、OBS仮想カメラをお試しください。',0);return}
+   if(kind==='window'&&!navigator.mediaDevices?.getDisplayMedia){note('ウィンドウの共有には画面共有対応のWebView2が必要です。');return}
+   let stream;
+   picking=true;el('windowSource').disabled=true;obsButton.disabled=true;managedObsButton.disabled=true;
+   try{
+     stream=kind==='obs'?await openObs(managed):kind==='wgc'?await openWgc():await navigator.mediaDevices.getDisplayMedia({
+       video:{displaySurface:'window',frameRate:{ideal:60,max:60}},audio:false,
        monitorTypeSurfaces:'exclude',selfBrowserSurface:'exclude',surfaceSwitching:'exclude'
      });
      const track=stream.getVideoTracks()[0],surface=track?.getSettings().displaySurface;
-     if(!track||track.readyState==='ended'||surface!=='window'){
+     if(!track||track.readyState==='ended'||(kind==='window'&&surface!=='window')){
        note('共有したいアプリのウィンドウを選択してください。');return;
      }
      // Stop the YouTube source and its preview loop before showing local content.
      pending='';ready=false;bridge?.postMessage({capture:false});
      const old=player;player=null;old?.destroy?.();
      if(!el('player')){const target=document.createElement('div');target.id='player';video.before(target)}
-     source=stream;
+     source=stream;sourceKind=kind;
      track.addEventListener('ended',()=>{if(source===stream)stop()},{once:true});
      playing=false;vid=localID;t=0;segments=[];camera={id:vid};
      newSource();resetHistory();scriptLines=new ScriptLines();lastLogged='';clearReading();clearAutomaticCard(vid);reset();
      video.srcObject=stream;video.hidden=false;el('empty').style.display='none';
-     el('windowSource').textContent='共有を停止';el('windowSource').setAttribute('aria-pressed','true');
+     const stopButton=kind==='obs'?(managed?managedObsButton:obsButton):el('windowSource');
+     stopButton.textContent=kind==='obs'?(managed?'OBS実況を停止':'OBS入力を停止'):'共有を停止';stopButton.setAttribute('aria-pressed','true');
      await video.play();
      if(source!==stream)return;
-     playing=true;render();
-     note('ウィンドウの映像を表示中。対戦部分だけを読み取るには「画面設定」で範囲を選択してください。');
+     startFrameMeter(track);playing=true;render();
+     note((kind==='obs'?'OBS仮想カメラを表示中。':kind==='wgc'?'Windows直接映像を表示中。':'ウィンドウの映像を表示中。')+'対戦部分だけを読み取るには「画面設定」で範囲を選択してください。');
    }catch(error){
      if(source&&source===stream)stop();
-     note(error.name==='NotAllowedError'||error.name==='AbortError'?'共有をキャンセルしたか、許可されていません。':'ウィンドウの映像を表示できませんでした。');
+     note(error.name==='NotAllowedError'||error.name==='AbortError'?'入力をキャンセルしたか、許可されていません。':kind==='obs'?(error.name==='Error'?error.message:'OBS仮想カメラを開けませんでした。'):kind==='wgc'?(error.message||'Windows直接取り込みを開始できませんでした。'):'ウィンドウの映像を表示できませんでした。');
    }finally{
      if(stream&&source!==stream)stream.getTracks().forEach(track=>track.stop());
-     picking=false;el('windowSource').disabled=false;
+     if(kind==='obs'&&(!stream||source!==stream))obsHost?.postMessage({obsCamera:false});
+     if(kind==='wgc'&&(!stream||source!==stream))closeWgc();
+     picking=false;el('windowSource').disabled=false;obsButton.disabled=!obsHost||!navigator.mediaDevices?.getUserMedia;managedObsButton.disabled=false;
    }
  }
- el('windowSource').onclick=choose;
+ el('windowSource').onclick=()=>choose(wgcSupported()&&window.vootNativeWindowSupported===true?'wgc':'window');
  window.addEventListener('pagehide',release);
  function localFrame(){
    if(!source||!playing||video.readyState<2)return;
    t=video.currentTime;
+   if(windowSourceTrack&&video.requestVideoFrameCallback&&performance.now()-frameLastAt>1600){
+     frameBase=null;frameMeter.textContent=frameSourceName()+'の表示：新しいコマ待ち';
+   }
+   if(windowSourceTrack&&!video.requestVideoFrameCallback&&video.getVideoPlaybackQuality){
+     const q=video.getVideoPlaybackQuality();
+     updateFrameMeter(windowSourceTrack,performance.now(),q.totalVideoFrames-q.droppedVideoFrames,q.droppedVideoFrames);
+   }
+   if(evaluationPaused)return;
    if(layer.hidden&&!el('mapDialog').open&&!el('library').open){
-     readDisplay(video,true);
+     const begin=performance.now();readDisplay(video,true);analysisMs.push(performance.now()-begin);
+     if(analysisMs.length>24)analysisMs.shift();
    }
    render();
  }

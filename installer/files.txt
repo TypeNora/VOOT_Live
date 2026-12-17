@@ -19,6 +19,7 @@ web/index.html
 web/links.js
 web/obs.html
 web/obs.js
+web/obs-setup.js
 web/playback.js
 web/speech.js
 web/stages.js

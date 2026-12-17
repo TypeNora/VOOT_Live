@@ -1,6 +1,6 @@
 # VOOT LIVE
 
-『電脳戦機バーチャロン オラトリオ・タングラム』Ver.5.66 の映像に、実況・解説と戦況の目安を重ねる Windows アプリです。YouTube の公開動画・ライブや、この PC で開いているウィンドウを使えます。
+『電脳戦機バーチャロン オラトリオ・タングラム』Ver.5.66 の映像に、実況・解説と戦況の目安を重ねる Windows アプリです。YouTube の公開動画・ライブ、この PC のウィンドウ、OBS の仮想カメラを使えます。
 
 評価値の精度は映像の画質に左右されます。特に2画面配信では1080p以上を推奨します。解像度が高くても、対戦画面が小さい場合や映像が粗い場合は体力や距離を読み違えることがあります。
 
@@ -22,12 +22,17 @@
 
 [取扱説明書](取扱説明書.md) ・ [よくあるトラブル](取扱説明書.md#症状から探す) ・ [音声とデータ](#音声とデータ)
 
+## OBS・ライブを最初に使うとき
+
+初回ガイドで OBS 配信か YouTube Live を選びます。「OBS設定」でいつでも再表示できます。Windows 11 の「共有画面取り込み」は Windows から直接ウィンドウ映像を受け取り、Windows 10 は従来の選択画面を使用します。OBSの仮想カメラは別の「OBS仮想カメラ」ボタンから選びます。手動で使う場合、WebSocket や OBS のパスワードは不要です。
+
 ## リリース履歴
 
 使いたいバージョンの ZIP か MSI を選んでください。バージョン番号を押すと、その版の更新内容とファイルの確認用データ（SHA-256）を開けます。
 
 | バージョン | ZIP 版 | インストーラー | 主な機能 |
 | --- | --- | --- | --- |
+| [v1.1.2](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.1.2) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.2/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.2/VOOT_Live_Setup_1.1.2_win-x64.msi) | Windows 直接取り込み、OBS 仮想カメラ、初回ライブ実況ガイド |
 | [v1.1.1](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.1.1) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.1/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.1/VOOT_Live_Setup_1.1.1_win-x64.msi) | 対戦中の間合いと残り秒数を1秒ごとに確認。古い距離表示と実況の繰り返しを改善 |
 | [v1.1.0](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.1.0) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.0/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.1.0/VOOT_Live_Setup_1.1.0_win-x64.msi) | 1R〜3Rへの移動、距離を伝える実況2、機体相性と共通実況の編集 |
 | [v1.0.0](https://github.com/TypeNora/VOOT_Live/releases/tag/v1.0.0) | [ZIP](https://github.com/TypeNora/VOOT_Live/releases/download/v1.0.0/VOOT_Live_win-x64.zip) | [MSI](https://github.com/TypeNora/VOOT_Live/releases/download/v1.0.0/VOOT_Live_Setup_1.0.0_win-x64.msi) | 実況・解説、評価ゲージ、巻き戻し時の評価復元 |
