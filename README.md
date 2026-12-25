@@ -161,14 +161,3 @@ dotnet publish VootLive.csproj -c Release -r win-x64 --self-contained true -p:Pu
 [使い方](使い方.txt) ・ [仕様書](docs/仕様書.md) ・ [公開範囲と安全性](docs/公開前チェック.md) ・ [大会実況の出典](大会実況の出典.md)
 
 本ツールは非公式の自主制作アプリです。
-
-## 開発用テスト
-
-Node.js、Microsoft Edge、Node.js から利用できる Playwright を用意します。初回はプロジェクト直下に `verification` フォルダーを作成します。次の2本は動画や外部接続がなくても実行できます。
-
-```powershell
-node test_playback.cjs
-node test_split.cjs
-```
-
-音声テストの `test_voice.cjs` には Windows のローカル日本語音声が2人分必要です。

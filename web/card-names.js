@@ -1,4 +1,4 @@
-// Numeric lettering samples from the local briefing references, brightest channel.
+// Numeric lettering features, brightest channel.
 const CardNames=(()=>{
  const examples={
  "テムジン": "81000000e2000000dcbbbbc7efeeeef8e200000082111110cfeefef8ebbebae9d11d208ad21e208ad109007957777697abaaaab6e6444442ddccccd7e52333317a9999a5000007b1000008f80000008a1111109aeffffff8777777710000000045555452fffffffa777777840000000088888885fffffff9d5344442d1000000edccccd76bbbbbb6",
@@ -159,7 +159,7 @@ const CardNames=(()=>{
    }
    return [...scores].sort((a,b)=>a[1]-b[1]);
  }
- // Quantized samples from opening poses in recorded matches (480 x 270).
+ // Quantized features for opening poses (480 x 270).
  // Each A..P value stores one tile statistic, no screenshots or nameplates.
  function references(samples){
    return Object.entries(samples).flatMap(([name,rows])=>
