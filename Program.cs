@@ -4,7 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-class Live : Form {
+partial class Live : Form {
  readonly VoicePeak voicePeak=new();
  readonly RangeSpeaker rangeSpeaker=new();
  readonly LiveTranslation translation=new();
@@ -14,6 +14,11 @@ class Live : Form {
  volatile string state="{}";
  const string Origin="http://127.0.0.1:18746";
  readonly string root=Path.Combine(AppContext.BaseDirectory,"web");
+ // Only these files belong to the optional matcher. Never serve the collection directory.
+ static readonly Dictionary<string,string> MoveJudgeFiles=new[]{
+   "recognition-ui.js","recognition-core.js","recognition-worker.js","recognition.css"
+ }.ToDictionary(name=>"move-judge/"+name,name=>Path.Combine(AppContext.BaseDirectory,"技判定",name),StringComparer.Ordinal);
+ readonly bool hasMoveJudge=MoveJudgeFiles.Values.All(File.Exists);
  [STAThread] static void Main(string[] args){
  ApplicationConfiguration.Initialize();
  Application.Run(new Live(args.Contains("--test"),args.FirstOrDefault(s=>!s.StartsWith("--"))));
@@ -23,7 +28,7 @@ class Live : Form {
  Live(bool testing,string? url){
  initialUrl=url;
  test=testing;Text="VOOT LIVE   /   オラタン実況";Width=1340;Height=900;MinimumSize=new Size(940,670);Controls.Add(view);
- Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();rangeSpeaker.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
+ Shown+=Start;Shown+=CheckReleaseOnStartup;FormClosed+=(_,_)=>{releaseCheckLifetime.Cancel();timer.Stop();rangeSpeaker.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
  }
  async Task Serve(TcpClient client){
  using(client)try{
@@ -58,13 +63,13 @@ class Live : Form {
  var file=request.Split(' ')[1].Split('?')[0].TrimStart('/');
  if(file=="")file="index.html";
  file=file.Replace("%23","#");
- var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
  var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
- if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "obs-setup.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
- var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
+ var option=MoveJudgeFiles.TryGetValue(file,out var optionPath)&&hasMoveJudge&&File.Exists(optionPath);
+ if(!option&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "obs-setup.js" or "playback.js" or "english.js" or "speech.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ var path=option?optionPath!:Path.Combine(facts?AppContext.BaseDirectory:root,file);
  var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
- string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
- await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: microphone=(), camera=(self), display-capture=(self)\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:50021; media-src 'self' blob:; img-src 'self' data: blob:\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"),ct);
+ string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",_=>"application/json"};
+ await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nPermissions-Policy: microphone=(), camera=(self), display-capture=(self)\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:50021; media-src 'self' blob:; img-src 'self' data: blob:\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"),ct);
  await stream.WriteAsync(bytes,ct);
  }catch(Exception){}
  }
@@ -92,7 +97,7 @@ class Live : Form {
  async void Start(object? sender,EventArgs e){
  try{
  server.Start();_=Listen();
- var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TypeNora","VootLive"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"));
+ var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TypeNora","VootLiveShapeCandidate"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"));
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
@@ -100,6 +105,7 @@ class Live : Form {
  // Windows 10 retains its existing browser window picker.
  string nativeWindowFlag=OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)&&Windows.Graphics.Capture.GraphicsCaptureSession.IsSupported()?"true":"false";
  await core.AddScriptToExecuteOnDocumentCreatedAsync("window.vootNativeWindowSupported="+nativeWindowFlag+";");
+ if(hasMoveJudge)await core.AddScriptToExecuteOnDocumentCreatedAsync("if(window===top && location.origin==='"+Origin+"') window.vootMoveJudgeAvailable=true;");
  FormClosing+=(_,__)=>nativeInput.Dispose();
  var obsLink=new ObsLink(core.Environment.UserDataFolder);
  bool obsPermission=false,obsPrompt=false,obsLinkBusy=false;
@@ -188,6 +194,9 @@ class Live : Form {
  }
  if(doc.RootElement.TryGetProperty("saveDurations",out var durations)){
    core.PostWebMessageAsJson(MoveSource.SaveDurations(durations));return;
+ }
+ if(doc.RootElement.TryGetProperty("addSpeechLine",out var newSpeech)){
+   core.PostWebMessageAsJson(MoveSource.AddSpeechLine(newSpeech));return;
  }
  if(doc.RootElement.TryGetProperty("saveCommentary",out var commentary)){
    core.PostWebMessageAsJson(MoveSource.SaveCommentary(commentary));return;

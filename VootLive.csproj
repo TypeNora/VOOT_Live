@@ -19,6 +19,7 @@
   <Content Include="攻撃.csv" CopyToOutputDirectory="PreserveNewest"/>
   <EmbeddedResource Include="templates/共通実況.csv" LogicalName="VootLive.CommonLines.csv"/>
   <EmbeddedResource Include="templates/言い換え.csv" LogicalName="VootLive.Commentary.csv"/>
+  <EmbeddedResource Include="templates/読み上げ文.csv" LogicalName="VootLive.SpokenLines.csv"/>
   <Content Include="機体相性.csv;機体評価.csv;状況評価.csv" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="実行方法とIDEの開き方.md" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="取扱説明書.html" CopyToOutputDirectory="PreserveNewest"/>
@@ -32,4 +33,7 @@
     <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
   </ItemGroup>
 </Target>
+<ItemGroup Condition="'$(IncludeMoveJudge)' != 'false'">
+  <Content Include="技判定/recognition-*.js;技判定/recognition.css" CopyToOutputDirectory="PreserveNewest"/>
+</ItemGroup>
 </Project>

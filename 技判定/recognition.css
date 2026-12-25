@@ -1,0 +1,21 @@
+#sampleRecognition,#moveJudgeSettings{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#sampleRecognition{display:flow-root;margin:4px 0}
+#sampleCandidate{padding-top:4px}
+#sampleCandidate.houseCall{background:#ffe49a;color:#211904;padding:4px 8px;font-weight:700;border-radius:4px}
+#sampleNotice:empty,#sampleMatchNotice:empty{display:none}
+#moveJudgeSettings>label{margin:4px 0 8px}
+#sampleRecognition button{padding:5px 7px;font-size:12px}
+#sampleRecognition small,#moveJudgeSettings small{margin:4px 0}
+#samplePackStatus{color:#eaf2fa;font-variant-numeric:tabular-nums}
+#sampleCandidate button{margin:4px 4px 0 0}
+#sampleRecognition :focus-visible,#moveJudgeOption :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* A candidate never replaces the manual selected state. */
+#techList .techButton.sampleDetected:not([aria-pressed=true]){
+ background:#ffe49a;color:#211904;border-color:#fff4cc;
+ box-shadow:0 0 0 2px #ffbd36,inset 0 0 0 1px #744d1a;
+ font-weight:800;
+}
+#techList .techButton.sampleDetected[aria-pressed=true]{
+ border-color:#ffe49a;box-shadow:0 0 0 2px #ffbd36,inset 0 0 0 1px var(--accent);
+}

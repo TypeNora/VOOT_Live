@@ -33,7 +33,7 @@ static class MoveSource
                 if (values == null || values.All(string.IsNullOrWhiteSpace)) continue;
                 if (values.Length < 2 || values.Length > header.Length || values.Any(v=>v.Any(char.IsControl)))
                     throw new InvalidDataException($"{file} の{number}行目の列数か改行を確認してください。");
-                int limit = file == "状況説明/言い換え.csv" ? 1500 : 400;
+                int limit = file switch { "状況説明/言い換え.csv" => 1500, "状況説明/読み上げ文.csv" => 1800, _ => 400 };
                 if (rows.Count >= limit) throw new InvalidDataException($"{file} の行数は{limit}件までです。");
                 rows.Add(new CsvRow(number, values));
             }
@@ -51,6 +51,44 @@ static class MoveSource
     private static object CommentarySheet(CsvTable table) =>
         new { table.file, table.header, table.rows, revision = Revision(table) };
 
+    // One-time refresh for the revised replacement dictionary only.
+    // A colocated receipt survives reinstalling into this directory.
+    private static void RefreshRewordDictionary(DirectoryInfo folder)
+    {
+        const string campaign = "20261217-e9d2dc1a";
+        string target = Path.Combine(folder.FullName, "言い換え.csv");
+        string receipt = Path.Combine(folder.FullName, ".言い換え-" + campaign + ".applied");
+        string backup = Path.Combine(folder.FullName, "言い換え.更新前-" + campaign + ".csv");
+        var targetFile = new FileInfo(target);
+        if (targetFile.Exists && (targetFile.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("言い換え.csv のリンク先は更新できません。");
+        if (File.Exists(receipt) || (targetFile.Exists && File.Exists(backup))) return;
+        using var resource = typeof(MoveSource).Assembly.GetManifestResourceStream("VootLive.Commentary.csv")
+            ?? throw new InvalidDataException("更新用の言い換え辞書を読み込めません。");
+        using var data = new MemoryStream();
+        resource.CopyTo(data);
+        byte[] updated = data.ToArray();
+        if (updated.Length > 256 * 1024 || !Convert.ToHexString(SHA256.HashData(updated)).Equals(
+            "E9D2DC1A88DA5EA6BD1F04B10F437A69C29A0CD33CDABE55F53E04085024C025", StringComparison.Ordinal))
+            throw new InvalidDataException("更新用の言い換え辞書を確認できません。");
+        bool same = targetFile.Exists && targetFile.Length == updated.Length && File.ReadAllBytes(target).AsSpan().SequenceEqual(updated);
+        if (!same)
+        {
+            string temp = Path.Combine(folder.FullName, ".言い換え-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var outFile = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    outFile.Write(updated);
+                    outFile.Flush(flushToDisk: true);
+                }
+                if (targetFile.Exists) File.Replace(temp, target, backup);
+                else File.Move(temp, target);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        using var marker = new FileStream(receipt, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
     public static string ReadCommentary()
     {
         try
@@ -58,6 +96,7 @@ static class MoveSource
             var folder = Directory.CreateDirectory(CommentaryFolder);
             if ((folder.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("状況説明フォルダーのリンク先は読み込めません。");
+            RefreshRewordDictionary(folder);
             var tables = new List<object>();
             void Add(string name, string header, IEnumerable<string> defaults)
             {
@@ -90,6 +129,10 @@ static class MoveSource
                 ?? throw new InvalidDataException("標準の状況説明を読み込めません。");
             using var lines = new StreamReader(seed, Encoding.UTF8);
             Add("言い換え", lines.ReadLine()!, lines.ReadToEnd().Split(['\r','\n'], StringSplitOptions.RemoveEmptyEntries));
+            using var spoken = typeof(MoveSource).Assembly.GetManifestResourceStream("VootLive.SpokenLines.csv")
+                ?? throw new InvalidDataException("標準の読み上げ文を読み込めません。");
+            using var spokenRows = new StreamReader(spoken, Encoding.UTF8);
+            Add("読み上げ文", spokenRows.ReadLine()!, spokenRows.ReadToEnd().Split(['\r','\n'], StringSplitOptions.RemoveEmptyEntries));
             return JsonSerializer.Serialize(new { commentaryTables = tables });
         }
         catch (InvalidDataException ex) { return JsonSerializer.Serialize(new { commentaryError = ex.Message }); }
@@ -167,6 +210,41 @@ static class MoveSource
         }
     }
 
+
+    public static string AddSpeechLine(JsonElement request)
+    {
+        static string Error(string message) => JsonSerializer.Serialize(new { speechLineError = message });
+        const string file = "状況説明/読み上げ文.csv";
+        if (request.ValueKind != JsonValueKind.Object ||
+            !request.TryGetProperty("role", out var roleData) || roleData.ValueKind != JsonValueKind.String ||
+            !request.TryGetProperty("text", out var textData) || textData.ValueKind != JsonValueKind.String)
+            return Error("追加する読み上げ文を選んでください。");
+        string role = roleData.GetString()!, line = textData.GetString()!.Trim();
+        if (role is not ("実況" or "解説" or "実況2" or "音声テスト") ||
+            line.Length is < 1 or > 1024 || line.Any(char.IsControl))
+            return Error("この読み上げ文は追加できません。");
+        try
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, file);
+            if ((File.GetAttributes(CommentaryFolder) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                return Error("状況説明フォルダーのリンク先には保存できません。");
+            var table = ReadTable(file);
+            if (table.rows.Any(x => x.values.Length > 1 && x.values[0] == role && x.values[1] == line))
+                return ReadCommentary();
+            if (table.rows.Count >= 1800)
+                return Error("読み上げ文の件数が上限です。不要な登録をCSVで整理してください。");
+            var oldRevision = Revision(table);
+            table.rows.Add(new CsvRow(table.rows.Count + 2, [role, line, ""]));
+            if (!SaveTable(table, oldRevision))
+                return Error("読み上げ文.csvが変更されています。再読み込みしてください。");
+            return ReadCommentary();
+        }
+        catch (InvalidDataException ex) { return Error(ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return Error("読み上げ文.csvに保存できません。Excelで開いている場合は閉じてください。"); }
+    }
+
     public static string SaveCommentary(JsonElement request)
     {
         var saved = new List<object>();
@@ -177,7 +255,7 @@ static class MoveSource
         var pending = new Dictionary<string, (CsvTable table, string revision)>();
         try
         {
-            if (request.ValueKind != JsonValueKind.Array || request.GetArrayLength() is < 1 or > 19)
+            if (request.ValueKind != JsonValueKind.Array || request.GetArrayLength() is < 1 or > 20)
                 return Result(invalid);
             if ((File.GetAttributes(CommentaryFolder) & FileAttributes.ReparsePoint) != 0)
                 return Result("状況説明フォルダーのリンク先には保存できません。");
@@ -191,7 +269,7 @@ static class MoveSource
                     !part.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array ||
                     changes.GetArrayLength() is < 1 or > 3000) return Result(invalid);
                 string name = sheet.GetString()!;
-                if ((name != "距離別" && name != "言い換え" && name != "組み合わせ別" && name != "共通実況" && !Pilots.Contains(name)) || pending.ContainsKey(name))
+                if ((name != "距離別" && name != "言い換え" && name != "組み合わせ別" && name != "共通実況" && name != "読み上げ文" && !Pilots.Contains(name)) || pending.ContainsKey(name))
                     return Result(invalid);
                 string file = "状況説明/" + name + ".csv";
                 string path = Path.Combine(AppContext.BaseDirectory, file);
@@ -200,8 +278,8 @@ static class MoveSource
                 var table = ReadTable(file);
                 string expected = version.GetString()!;
                 if (Revision(table) != expected) return Result(file + conflict);
-                int first = name is "言い換え" or "組み合わせ別" or "共通実況" ? 2 : 1;
-                int width = name switch { "組み合わせ別" or "共通実況" => 3, "距離別" => 5, "言い換え" => 4, _ => 2 };
+                int first = name is "言い換え" or "組み合わせ別" or "共通実況" or "読み上げ文" ? 2 : 1;
+                int width = name switch { "組み合わせ別" or "共通実況" or "読み上げ文" => 3, "距離別" => 5, "言い換え" => 4, _ => 2 };
                 if (table.header.Length != width) return Result(invalid);
                 var seen = new HashSet<(int, int)>();
                 foreach (var edit in changes.EnumerateArray())

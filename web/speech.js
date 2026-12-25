@@ -116,7 +116,15 @@ const SpeechOutput=(()=>{
    rangeStatus.textContent=!range.checked?'距離の同時読み上げはオフです。':rangeSpeaker.disabled?
      '別のWindows音声が見つからないため、実況2を休止しています。':'対戦中に1秒ごとに間合いを確認し、変化したときだけ別の声で伝えます。';
  }
- const rangeEnabled=()=>!!host&&enabled()&&!previewing&&volume.valueAsNumber>0&&range.checked&&!rangeSpeaker.disabled&&!!rangeSpeaker.value;
+  function previewLine(text,role='analyst'){
+    if(!text||voice.disabled)return '読み上げを利用できません。';
+    if(!volume.valueAsNumber)return '読み上げ音量が0%です。「詳細設定」で音量を上げてください。';
+    if(!english)text=matchupReading(text);
+    if(role==='cast')say(text,'',true);else say('',text,true);
+    return '';
+  }
+  function stopPreview(){if(previewing)stop()}
+  const rangeEnabled=()=>!!host&&enabled()&&!previewing&&volume.valueAsNumber>0&&range.checked&&!rangeSpeaker.disabled&&!!rangeSpeaker.value;
  function sayRange(text){
    if(!text||!rangeEnabled())return false;
    rangeActive=true;
@@ -176,18 +184,18 @@ const SpeechOutput=(()=>{
  }
  function reply(data){if(pending&&data.peakId===pending.id)pending.finish(data)}
  async function vox(path,signal,init={}){
-   const r=await fetch('http://127.0.0.1:50021/'+path,{...init,signal,redirect:'error',cache:'no-store',credentials:'omit'});
-   if(!r.ok)throw Error('VOICEVOXが応答しません。');
-   return r;
- }
+    const r=await fetch('http://127.0.0.1:50021/'+path,{...init,signal,redirect:'error',cache:'no-store',credentials:'omit'});
+    if(!r.ok){const err=Error('VOICEVOXからエラーが返りました。');err.status=r.status;throw err}
+    return r;
+  }
  async function refresh(){
    listing?.abort();
    const task=new AbortController(),token=++revision;
    listing=task;modelReady=false;lastError='';
    if(engine.value==='windows'){windowsList();return}
-   options([]);speaker.options[0].text='確認中…';
+   options([]);for(const select of roles)select.options[0].text='接続を確認中…';
    notify(software()+'の話者を確認しています。');
-   const timer=setTimeout(()=>task.abort(),engine.value==='voicevox'?3000:8200);
+   const timer=setTimeout(()=>task.abort(),engine.value==='voicevox'?8000:8200);
    try{
      const list=engine.value==='voicevox'?
        (await (await vox('speakers',task.signal)).json()).flatMap(v=>v.styles
@@ -195,22 +203,32 @@ const SpeechOutput=(()=>{
          .map(s=>[String(s.id),v.name+'（'+s.name+'）',v.speaker_uuid||v.name])):
        (await peak({action:'list'},task.signal)).speakers.map(v=>[v,v]);
      if(token!==revision)return;
-     if(!list.length)throw Error('読み上げ用の話者がいません。');
+     if(!list.length){const err=Error('話者データが空です。');err.noTalk=true;throw err}
      options(list);modelReady=true;
      readyMessage();
    }catch(e){
      if(token!==revision)return;
      options([]);
-     lastError=engine.value==='voicevox'?'VOICEVOXを起動し、話者を再取得してください。':
-       task.signal.aborted?'VOICEPEAKが応答しません。':e.message;
-     notify(lastError+' Windows音声で続けます。',true);
+     if(engine.value==='voicevox'){
+        const state=e.noTalk?'VOICEVOX：トーク音声なし':'VOICEVOX：未接続';
+        for(const select of roles)select.options[0].text=state;
+        lastError=e.noTalk?'VOICEVOXに接続しましたが、トーク用の話者が見つかりません。':
+          e.status?'VOICEVOXは起動していますが、話者一覧の取得に失敗しました（HTTP '+e.status+'）。':
+          task.signal.aborted?'VOICEVOXの応答を待ちましたがタイムアウトしました。':
+          'VOICEVOX（このPCのポート50021）に接続できません。';
+        notify(lastError+' VOICEVOXを起動し、「話者を再取得」を押してください。接続できるまではWindows音声で続けます。',true);
+      }else{
+        lastError=task.signal.aborted?'VOICEPEAKが応答しません。':e.message;
+        notify(lastError+' Windows音声で続けます。',true);
+      }
    }finally{clearTimeout(timer)}
  }
- function windows(text,i,token,next,until=Date.now()+1600){
+ function windows(text,i,token,next,until=Date.now()+1600,valid=null){
+   if(valid&&!valid())return next();
    if(!current(token))return;
    const available=localVoices();
    if(!available.length&&Date.now()<until){
-     setTimeout(()=>windows(text,i,token,next,until),150);return;
+     setTimeout(()=>windows(text,i,token,next,until,valid),150);return;
    }
    const pick=(role,list)=>{
      const id=preferred[role]||(engine.value==='windows'?roles[role].value:localStorage.getItem(key(role,'windows')));
@@ -265,12 +283,12 @@ const SpeechOutput=(()=>{
      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)
    })).blob();
  }
- function say(headline,analysis='',preview=false,priority=1){
+ function say(headline,analysis='',preview=false,priority=1,valid=null){
    // Only an explicit audition can speak with automatic reading switched off.
    if(!volume.valueAsNumber||voice.disabled||(!preview&&!enabled()))return;
    if(busy&&!preview&&!el('expressive').checked){
      // Keep one relevant follow-up. Do not build a backlog of stale calls.
-     if(!queued||priority>=queued.priority)queued={headline,analysis,priority};
+     if(!queued||priority>=queued.priority)queued={headline,analysis,priority,valid};
      return;
    }
    stop(!preview);
@@ -278,20 +296,21 @@ const SpeechOutput=(()=>{
    const token=++serial;
    function deliver(i){
      if(!current(token))return;
-     if(i>1){
+     if(i>1||valid&&!valid()){
        busy=false;previewing=false;
        const next=queued;queued=null;
-       if(next)say(next.headline,next.analysis,false,next.priority);
+       if(next)say(next.headline,next.analysis,false,next.priority,next.valid);
        return;
      }
      const text=i?analysis:headline;
      const next=()=>deliver(i+1);
      if(!text)return next();
-     const local=()=>windows(text,i,token,next);
+     const local=()=>windows(text,i,token,next,undefined,valid);
      if(engine.value==='windows')return local();
      const run=async()=>{
        if(!modelReady&&listing&&!lastError)await ready;
        if(!current(token))return;
+       if(valid&&!valid())return next();
        if(!modelReady||roles[i].disabled)return local();
        const task=new AbortController();active=task;
        const timer=setTimeout(()=>task.abort(),preview?8000:3400);
@@ -309,6 +328,7 @@ const SpeechOutput=(()=>{
        try{
          const blob=await synthesize(text,roles[i].value,task.signal);
          if(!current(token))return;
+         if(valid&&!valid())return complete(false);
          if(!blob.size||task.signal.aborted)throw Error('empty');
          url=URL.createObjectURL(blob);
          const audio=player=new Audio(url);
@@ -340,8 +360,8 @@ const SpeechOutput=(()=>{
    for(const [j,role] of roles.entries())if(!role.disabled)localStorage.setItem(key(j),role.value);
    readyMessage();
  };
- el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。開幕の選択は？','解説です。最初の一手に注目です。',true);
+  el('testSpeech').onclick=()=>{const lines=english?['Round one. What’s the opening move?','Watch the distance between them.']:['実況です。開幕の選択は？','解説です。最初の一手に注目です。'];say(...lines.map(s=>SpokenLines.apply('音声テスト',s)),true)};
  window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
  ready=refresh();
- return {say,stop,clearPending,reset,reply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,stopRange};
+ return {say,previewLine,stopPreview,stop,clearPending,reset,reply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,stopRange};
 })();
